@@ -1,0 +1,76 @@
+name: Release
+
+# On a version tag (v1.2.0): builds the VersionLoom binary for Linux, macOS and Windows and attaches
+# them to a GitHub release. The action downloads the matching binary from the latest release when
+# its source is the same as the action's, so projects using VersionLoom need not compile it.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Source hash
+    runs-on: ubuntu-latest
+    outputs:
+      hash: ${{ steps.hash.outputs.hash }}
+    steps:
+      - uses: actions/checkout@v4
+      # The same hash the action computes, on Linux line endings.
+      - id: hash
+        run: echo "hash=$(cat Cargo.toml Cargo.lock $(find src -type f | LC_ALL=C sort) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+  binary:
+    name: Build ${{ matrix.name }}
+    needs: source
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-latest, file: versionloom }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, file: versionloom }
+          - { name: macos-arm64, os: macos-latest, file: versionloom }
+          - { name: windows-x64, os: windows-latest, file: versionloom.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --release
+        if: matrix.name == 'linux-x64'
+      - run: cargo build --locked --release --bin versionloom
+      - shell: bash
+        run: |
+          ext=""
+          [ "${{ matrix.file }}" = "versionloom.exe" ] && ext=".exe"
+          mkdir dist
+          cp "target/release/${{ matrix.file }}" "dist/versionloom-${{ matrix.name }}$ext"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.name }}
+          path: dist
+          retention-days: 3
+
+  release:
+    name: Publish the release
+    needs: [source, binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: dist
+          merge-multiple: true
+      - run: |
+          cd dist
+          echo "${{ needs.source.outputs.hash }}" > versionloom-source.txt
+          sha256sum versionloom-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "VersionLoom $GITHUB_REF_NAME" --generate-notes --verify-tag

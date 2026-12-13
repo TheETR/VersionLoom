@@ -1,0 +1,5 @@
+name: VersionLoomFixture
+version: ${version}
+main: dev.versionloom.fixture.FixturePlugin
+api-version: '1.13'
+description: Test plugin for VersionLoom's self-test.

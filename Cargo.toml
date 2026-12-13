@@ -1,0 +1,29 @@
+[package]
+name = "versionloom"
+version = "0.1.0"
+edition = "2021"
+description = "Per-Minecraft-version GitHub releases for Paper plugins and Fabric mods"
+license = "MIT"
+authors = ["TheETR"]
+repository = "https://github.com/TheETR/VersionLoom"
+publish = false
+
+[[bin]]
+name = "versionloom"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+toml = "0.8"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
+glob = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

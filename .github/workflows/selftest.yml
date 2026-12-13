@@ -1,0 +1,211 @@
+name: Self-test
+
+# 1. Unit tests of the CLI (cargo test).
+# 2. ConfigStackMC plan: the real "check" for ConfigStackMC (its config in examples/) against live
+#    Mojang, Paper and Fabric data and the public ConfigStackMC repo's releases. Reads only. Shows what
+#    a first run there would build, and how long a daily check takes.
+# 3. End to end: a tiny Paper plugin and Fabric mod (tests/fixture) go through the real workflow:
+#    check, build jobs, publish into this repository under "selftest-" tags, a check of the result,
+#    a second check that must find nothing to do, and finally the self-test's releases are removed.
+#    On push this part runs only in a private repository, where releases notify nobody; in a public
+#    one, start it by hand (Actions > Self-test > Run workflow). The weekly run skips it.
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'tests/**'
+      - 'examples/**'
+      - 'action.yml'
+      - '.github/workflows/selftest.yml'
+  # Weekly, so the badge also shows whether it still works against today's Mojang, Paper and Fabric data.
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One self-test at a time in this repository, because the end-to-end part publishes real releases.
+concurrency:
+  group: selftest
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-test-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo --version && cargo test --locked
+
+  configstackmc-plan:
+    name: ConfigStackMC plan (read only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CONFIG: examples/configstackmc/versionloom.toml
+    steps:
+      - uses: actions/checkout@v4
+      # Any command sets up the CLI; the fixture's config has its version written in.
+      - uses: ./
+        with:
+          command: validate
+          config: tests/fixture/versionloom.toml
+      - name: What a first run for ConfigStackMC would do
+        run: |
+          VL="$HOME/.cache/versionloom-bin/versionloom"
+          "$VL" check --config "$CONFIG" --plugin-version 1.1.0 --repository TheETR/ConfigStackMC --out plan.json
+          jq -r '"\(.wants | length) Minecraft versions, \([.batches[].items | length] | add // 0) builds in \(.batches | length) jobs"' plan.json
+      - name: What ConfigStackMC's pull request check would build
+        run: |
+          "$HOME/.cache/versionloom-bin/versionloom" check --ci --config "$CONFIG" --plugin-version 1.1.0 --out ci-plan.json
+          jq -r '.batches[] | "\(.name): \([.items[].minecraft // "once"] | join(" "))"' ci-plan.json
+      - name: NeoForge, Forge and Quilt versions from their live catalogs
+        run: |
+          "$HOME/.cache/versionloom-bin/versionloom" check --ci --config tests/fixture/loaders.toml --out loaders.json
+          jq -r '.availability | to_entries[] | .key as $mc | .value | to_entries[] | "\($mc) \(.key): \(.value.status) \(.value.values | tostring)"' loaders.json
+          jq -e '.availability["1.21.1"].neoforge.values.neoforge | startswith("21.1.")' loaders.json
+          jq -e '.availability["1.20.4"].neoforge.values.neoforge | startswith("20.4.")' loaders.json
+          jq -e '.availability["1.20.4"].forge.values.forge | test("^[0-9]+\\.")' loaders.json
+          jq -e '.availability["1.21.1"].quilt.values.quilt_loader | test("^0\\.")' loaders.json
+          jq -e '.availability["1.21.1"].quilt.values.fabric_api | endswith("1.21.1")' loaders.json
+          jq -e '[.batches[].items[]] | length == 7' loaders.json
+      - name: Legacy label preview (dry run, changes nothing)
+        run: |
+          "$HOME/.cache/versionloom-bin/versionloom" legacy --config "$CONFIG" --plugin-version 1.1.0 --repository TheETR/ConfigStackMC --before 2026-12-12
+
+  e2e-check:
+    name: End to end / check
+    needs: unit
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      has_work: ${{ steps.check.outputs.has_work }}
+      build_count: ${{ steps.check.outputs.build_count }}
+      matrix: ${{ steps.check.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Remove releases left by an earlier self-test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tests/e2e/selftest.sh cleanup
+      - id: check
+        uses: ./
+        with:
+          command: check
+          config: tests/fixture/versionloom.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: versionloom-plan
+          path: versionloom-plan.json
+          retention-days: 3
+
+  e2e-build:
+    name: End to end / build ${{ matrix.name }}
+    needs: e2e-check
+    if: needs.e2e-check.outputs.build_count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.e2e-check.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java_versions }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          gradle-home-cache-excludes: |
+            caches/fabric-loom
+      - if: matrix.smoke[0] != null
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/versionloom/servers
+          key: versionloom-servers-${{ matrix.target }}-${{ join(matrix.smoke.*.minecraft, '-') }}
+          restore-keys: versionloom-servers-${{ matrix.target }}-
+      - uses: ./
+        with:
+          command: build
+          config: tests/fixture/versionloom.toml
+          batch: ${{ toJSON(matrix) }}
+          out: versionloom-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: versionloom-build-${{ matrix.id }}
+          path: versionloom-out
+          retention-days: 3
+
+  e2e-publish:
+    name: End to end / publish, verify, clean up
+    needs: [e2e-check, e2e-build]
+    if: always() && needs.e2e-check.result == 'success' && needs.e2e-check.outputs.has_work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: versionloom-*
+          path: versionloom-artifacts
+      - uses: ./
+        with:
+          command: publish
+          config: tests/fixture/versionloom.toml
+          plan: versionloom-artifacts/versionloom-plan/versionloom-plan.json
+          results: versionloom-artifacts
+      - name: Every server test passed
+        run: |
+          jq -s add versionloom-artifacts/versionloom-build-*/server-tests/*.json > server-tests.json
+          jq -r '.[] | "\(.target) \(.minecraft) on Java \(.java): \(if .passed then "loaded" else "FAILED: \(.reason)" end), \(.setup_seconds) s download, \(.run_seconds) s server"' server-tests.json | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e 'length == 10 and all(.[]; .passed)' server-tests.json
+      - name: The releases are as expected
+        run: tests/e2e/selftest.sh verify
+      - name: Uploads and the README table, as dry runs
+        run: |
+          VL="$HOME/.cache/versionloom-bin/versionloom"
+          cat tests/fixture/versionloom.toml tests/fixture/stores.toml > tests/fixture/with-stores.toml
+          "$VL" upload --dry-run --config tests/fixture/with-stores.toml --out uploads.json
+          jq -e 'length == 6 and all(.[]; .action == "upload")' uploads.json
+          jq -e '[.[] | select(.store == "modrinth" and .target == "paper")][0].game_versions == ["1.20.4","1.20.5","1.20.6","1.21","1.21.1"]' uploads.json
+          jq -e '[.[] | select(.store == "curseforge")] | length == 2 and all(.[]; .target == "fabric")' uploads.json
+          jq -e '[.[] | select(.store == "modrinth" and .target == "fabric")] | all(.[]; .dependencies == [{"project":"fabric-api","type":"optional"}])' uploads.json
+          "$VL" table --dry-run --config tests/fixture/with-stores.toml | tee table.md
+          grep -q '^| 1.21.1 | ✓ | ✓ | \[selftest-v0.1.0-mc1.20.5\]' table.md
+          grep -q '^| 1.20.4 | ✓ | ✓ | \[selftest-v0.1.0-mc1.20.4\]' table.md
+      - name: The next daily check finds nothing to do
+        id: again
+        uses: ./
+        with:
+          command: check
+          config: tests/fixture/versionloom.toml
+          plan: plan-again.json
+      - name: Fail if it would build again
+        if: steps.again.outputs.has_work != 'false'
+        run: |
+          echo "::error::The second check still has work: $(cat plan-again.json)"
+          exit 1
+      - name: Remove the self-test's releases
+        if: always()
+        run: tests/e2e/selftest.sh cleanup

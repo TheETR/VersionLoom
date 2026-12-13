@@ -1,0 +1,19 @@
+// A tiny Paper plugin and Fabric mod that VersionLoom's self-test builds and releases for real.
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { url = 'https://maven.fabricmc.net/' }
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+        maven { url = 'https://maven.fabricmc.net/' }
+    }
+}
+
+rootProject.name = 'VersionLoomFixture'
+include 'paper', 'fabric'

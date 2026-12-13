@@ -1,0 +1,55 @@
+# VersionLoom's own self-test: a tiny Paper plugin and Fabric mod, released for real into this
+# repository under "selftest-" tags, checked, and removed again by the self-test workflow.
+#
+# The Fabric mod does not touch Minecraft's code, so its jar is the same code on every version that
+# needs the same Java: expected releases are 1.20.4 alone (Java 17) and 1.20.5-1.21.1 together (Java 21).
+
+name = "VersionLoomFixture"
+
+[version]
+file = "build.gradle"
+pattern = "version\\s*=\\s*'([^']+)'"
+
+[minecraft]
+minimum = "1.20.4"
+maximum = "1.21.1"
+
+[release]
+title = "Self-test {{name}} v{{version}}, MC {{span}}{{latest}}"
+tag = "selftest-v{{version}}-mc{{first}}"
+
+[[target]]
+id = "paper"
+platform = "paper"
+build = "once"
+label = "Paper server"
+install_to = "plugins/"
+loaders = ["paper", "spigot", "bukkit"]
+jdk = 21
+run_jdk = 25
+command = "chmod +x ./gradlew && ./gradlew :paper:jar --no-daemon --stacktrace -Porg.gradle.java.installations.fromEnv=JAVA_HOME_{{jdk}}_X64"
+artifact = "paper/build/libs/*-paper.jar"
+requirements = "One plugin jar for every server from Minecraft 1.13 up."
+
+[[target]]
+id = "fabric"
+platform = "fabric"
+build = "per-version"
+label = "Fabric"
+install_to = "mods/"
+loaders = ["fabric"]
+fabric_api = false
+jdk = "game"
+jdk_min = 21
+run_jdk = 25
+command = "chmod +x ./gradlew && ./gradlew :fabric:clean :fabric:build --stacktrace -Porg.gradle.java.installations.fromEnv=JAVA_HOME_{{jdk}}_X64 -PminecraftVersion={{minecraft}} -PfabricLoaderVersion={{fabric_loader}} -PjavaVersion={{java}}"
+artifact = "fabric/build/libs/*.jar"
+exclude = ["*-sources.jar", "*-dev.jar"]
+patch = "fabric.mod.json"
+requirements = "Needs Fabric Loader {{fabric_loader}} or newer and Java {{java}} or newer."
+
+# Start a real server with every new jar before it is released: Paper for the plugin, Fabric for the
+# mod, one server per Minecraft version. eula = true accepts the Minecraft EULA
+# (https://aka.ms/MinecraftEULA) for these test servers.
+[smoke]
+eula = true

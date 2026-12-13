@@ -1,0 +1,45 @@
+# A plan-only check against the live NeoForge, Forge and Quilt catalogs. Nothing is built from it.
+
+name = "LoaderCheck"
+
+[version]
+value = "0.0.0"
+
+[minecraft]
+minimum = "1.20.4"
+maximum = "1.21.1"
+
+[ci]
+versions = ["1.20.4", "1.21.1"]
+newest = false
+
+[[target]]
+id = "neoforge"
+platform = "neoforge"
+build = "per-version"
+command = "true {{neoforge}}"
+artifact = "neo/*.jar"
+patch = "mods.toml"
+
+[[target]]
+id = "forge"
+platform = "forge"
+build = "per-version"
+command = "true {{forge}}"
+artifact = "forge/*.jar"
+patch = "mods.toml"
+
+[[target]]
+id = "quilt"
+platform = "quilt"
+build = "per-version"
+fabric_api = true
+command = "true {{quilt_loader}} {{fabric_api}}"
+artifact = "quilt/*.jar"
+
+[[target]]
+id = "velocity"
+platform = "velocity"
+build = "once"
+command = "true"
+artifact = "velocity/*.jar"

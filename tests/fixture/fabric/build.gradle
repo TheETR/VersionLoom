@@ -1,0 +1,30 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.19.7'
+}
+
+def minecraftVersion = providers.gradleProperty('minecraftVersion').orElse('1.21.1').get()
+def fabricLoaderVersion = providers.gradleProperty('fabricLoaderVersion').orElse('0.18.6').get()
+def javaVersion = providers.gradleProperty('javaVersion').orElse('21').get() as int
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = javaVersion
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraftVersion}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${fabricLoaderVersion}"
+}
+
+processResources {
+    inputs.property 'version', project.version
+    inputs.property 'minecraftVersion', minecraftVersion
+    inputs.property 'javaVersion', javaVersion
+    filesMatching('fabric.mod.json') {
+        expand(version: project.version, minecraftVersion: minecraftVersion, javaVersion: javaVersion)
+    }
+}

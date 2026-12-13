@@ -1,0 +1,189 @@
+name: Release
+
+# Made by VersionLoom (versionloom workflow). One release per plugin version and Minecraft version.
+#
+# 1. check:   asks Mojang, Paper, Fabric and this repository's releases what is missing. No Java, no
+#             Gradle. On a normal day nothing is, the run ends here and GitHub bills one minute.
+# 2. build:   only when something is missing. Each job builds several Minecraft versions one after
+#             another (release.batch_size in versionloom.toml), so a first run that fills in every
+#             version needs a handful of jobs, not one per version. With [smoke], each new jar is
+#             then started on a real server for every Minecraft version it is new for.
+# 3. publish: creates or updates the releases, oldest Minecraft version first. Anything a broken
+#             job did not finish is picked up by the next run.
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'versionloom.toml'
+      - 'build.gradle'
+      - 'build.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/versionloom.yml'
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: 'Build existing releases again from the current code: Minecraft versions, comma-separated, or "all"'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Build, but change no release (the summary lists what would change)'
+        type: boolean
+        default: false
+      legacy:
+        description: 'Label releases made before VersionLoom with [Legacy]'
+        type: choice
+        options: [skip, dry-run, apply]
+        default: skip
+
+permissions:
+  contents: read
+
+concurrency:
+  group: versionloom-release
+  # A newer push replaces a run in progress; the daily run and manual runs wait their turn instead.
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  check:
+    name: Check what is missing
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      has_work: ${{ steps.check.outputs.has_work }}
+      build_count: ${{ steps.check.outputs.build_count }}
+      matrix: ${{ steps.check.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: check
+        uses: TheETR/VersionLoom@main
+        with:
+          command: check
+          config: versionloom.toml
+          rebuild: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild || '' }}
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          # Only needed with [upload] in versionloom.toml: a check notices files a store still waits for.
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          hangar-token: ${{ secrets.HANGAR_TOKEN }}
+
+      - if: steps.check.outputs.has_work == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: versionloom-plan
+          path: versionloom-plan.json
+          retention-days: 7
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: check
+    if: needs.check.outputs.build_count != '0' && needs.check.outputs.build_count != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.check.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java_versions }}
+
+      # Caches Gradle's plugins and libraries between runs. Minecraft itself (Loom's cache) is left
+      # out: every version is built once, so caching it would only cost upload time and cache space.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+          gradle-home-cache-excludes: |
+            caches/fabric-loom
+
+      # With [smoke] in versionloom.toml: keeps the downloaded test servers, so running the same job
+      # again does not download them again.
+      - if: matrix.smoke[0] != null
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/versionloom/servers
+          key: versionloom-servers-${{ matrix.target }}-${{ join(matrix.smoke.*.minecraft, '-') }}
+          restore-keys: versionloom-servers-${{ matrix.target }}-
+
+      - uses: TheETR/VersionLoom@main
+        with:
+          command: build
+          config: versionloom.toml
+          batch: ${{ toJSON(matrix) }}
+          out: versionloom-out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: versionloom-build-${{ matrix.id }}
+          path: versionloom-out
+          retention-days: 7
+
+  publish:
+    name: Publish releases
+    needs: [check, build]
+    # Runs even if a build job broke: what did build is published, the next run retries the rest.
+    if: >-
+      always() &&
+      needs.check.result == 'success' &&
+      needs.check.outputs.has_work == 'true' &&
+      needs.build.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: versionloom-*
+          path: versionloom-artifacts
+
+      - uses: TheETR/VersionLoom@main
+        with:
+          command: publish
+          config: versionloom.toml
+          plan: versionloom-artifacts/versionloom-plan/versionloom-plan.json
+          results: versionloom-artifacts
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+      # With [upload] in versionloom.toml: sends new jars on to Modrinth, CurseForge and Hangar.
+      # Without it, or without the secrets, this step does nothing.
+      - uses: TheETR/VersionLoom@main
+        with:
+          command: upload
+          config: versionloom.toml
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          hangar-token: ${{ secrets.HANGAR_TOKEN }}
+
+      # With [table] in versionloom.toml: keeps the compatibility table in the README up to date.
+      - uses: TheETR/VersionLoom@main
+        with:
+          command: table
+          config: versionloom.toml
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+  legacy:
+    name: Legacy label
+    needs: [publish]
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.legacy != 'skip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: TheETR/VersionLoom@main
+        with:
+          command: legacy
+          config: versionloom.toml
+          apply: ${{ inputs.legacy == 'apply' }}

@@ -1,0 +1,95 @@
+# VersionLoom config for ConfigStackMC (TheETR/ConfigStackMC): one universal Paper plugin and a
+# Fabric mod built for every Minecraft version from 1.14.4 on. Put this file at the root of the repo.
+
+name = "ConfigStackMC"
+
+[version]
+file = "build.gradle"
+pattern = "version\\s*=\\s*'([^']+)'"
+
+[minecraft]
+minimum = "1.13"
+
+[release]
+title = "{{name}} v{{version}}, MC {{span}}{{latest}}"
+latest_label = " (latest)"
+batch_size = 8
+
+[[note]]
+when = "<1.20.5"
+text = """
+> [!NOTE]
+> Before Minecraft 1.20.5 a slot holds at most 64 items, so larger sizes in the config are lowered to 64. \
+Players' game clients are not told about changed stack sizes on these versions: stacks work, but while moving \
+items the client can briefly show the vanilla amount until the server corrects it."""
+
+# The pull request check (versionloom check --ci, then build --all) builds the Paper jar and the
+# Fabric jar for these versions: the oldest, and both sides of every place where the Fabric code or
+# its Java version changes. The newest version Fabric can build is added on its own.
+[ci]
+versions = [
+  "1.14.4",   # oldest; Java 8, log4j, old tag lookup, old text components
+  "1.16.5",   # data pack reload event exists
+  "1.17.1",   # Java 16
+  "1.18.1",   # Java 17, slf4j
+  "1.18.2",   # registry holders for tags
+  "1.19",     # Component.literal
+  "1.19.3",   # BuiltInRegistries
+  "1.20",     # sendSuccess takes a supplier
+  "1.20.4",   # last version with the 64 limit
+  "1.20.5",   # item components, Java 21
+  "1.21.11",  # last obfuscated version
+  "26.1",     # first unobfuscated version, Java 25
+]
+
+# One plugin jar for every server from 1.13 up, built once per run and attached to each release
+# whose Minecraft version has a Paper build.
+[[target]]
+id = "paper"
+platform = "paper"
+build = "once"
+label = "Paper, Spigot or Purpur server"
+install_to = "plugins/"
+loaders = ["paper", "spigot", "bukkit", "purpur", "folia"]
+minimum = "1.13"
+jdk = 21
+run_jdk = 25          # Gradle itself runs on Java 25 (Fabric Loom needs it); JDK 21 compiles
+command = """chmod +x ./gradlew && ./gradlew :common:test :paper:jar --configure-on-demand --no-daemon --stacktrace \
+  -Porg.gradle.java.installations.fromEnv=JAVA_HOME_{{jdk}}_X64 -PjavaVersion=21"""
+artifact = "paper/build/libs/*-paper.jar"
+requirements = "The Paper jar is the same plugin in every release and works on servers from Minecraft 1.13 up."
+missing = "Paper has no build for this Minecraft version yet. The Paper jar is added to this release automatically once it does."
+
+# A Fabric jar per Minecraft version. Versions whose jars are the same code share one release.
+[[target]]
+id = "fabric"
+platform = "fabric"
+build = "per-version"
+label = "Fabric (singleplayer or server)"
+install_to = "mods/"
+loaders = ["fabric"]
+minimum = "1.14.4"
+fabric_api = true
+wait_days = 14
+jdk = "game"
+jdk_min = 21
+run_jdk = 25
+command = """chmod +x ./gradlew && ./gradlew :{{project}}:clean :{{project}}:build --configure-on-demand --stacktrace \
+  -Porg.gradle.java.installations.fromEnv=JAVA_HOME_{{jdk}}_X64 \
+  -PjavaVersion={{java}} -PminecraftVersion={{minecraft}} \
+  -PfabricLoaderVersion={{fabric_loader}} -PfabricApiVersion={{fabric_api}}"""
+artifact = "{{project}}/build/libs/*.jar"
+exclude = ["*-sources.jar", "*-dev.jar"]
+patch = "fabric.mod.json"
+requirements = "Fabric needs Fabric Loader {{fabric_loader}} or newer, Fabric API for the same Minecraft version and Java {{java}} or newer."
+missing = "There is no Fabric jar yet: {{reason}}. It is added to this release automatically once it is out."
+failed = "There is no Fabric jar for this Minecraft version: its build failed. The Paper jar is not affected."
+
+# Minecraft 26.1 and newer ship unobfuscated and build in the "fabric" project; older ones in "fabric-legacy".
+[[target.variant]]
+when = ">=26.1"
+project = "fabric"
+
+[[target.variant]]
+when = "<26.1"
+project = "fabric-legacy"

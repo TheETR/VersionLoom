@@ -1,0 +1,18 @@
+
+# Added to versionloom.toml by the self-test to try uploads and the README table as dry runs.
+
+[upload.modrinth]
+project = "versionloom-selftest"
+[[upload.modrinth.dependency]]
+project = "fabric-api"
+type = "optional"
+targets = ["fabric"]
+
+[upload.curseforge]
+project = 1
+
+[upload.hangar]
+project = "VersionLoomSelftest"
+
+[table]
+file = "tests/fixture/README.md"

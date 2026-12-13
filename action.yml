@@ -1,0 +1,174 @@
+# VersionLoom by TheETR (https://github.com/TheETR/VersionLoom). MIT License, see LICENSE.
+
+name: VersionLoom
+description: Build and release a Minecraft plugin or mod for every Minecraft version it supports, one release per version.
+author: TheETR
+branding:
+  icon: layers
+  color: green
+
+inputs:
+  command:
+    description: 'check, build, publish, upload, table, legacy, modrinth or validate'
+    required: true
+  config:
+    description: 'Path of the project config'
+    required: false
+    default: 'versionloom.toml'
+  rebuild:
+    description: 'check: Minecraft versions to build again (comma-separated, or "all")'
+    required: false
+    default: ''
+  batch:
+    description: 'build: the matrix entry, as JSON (pass toJSON(matrix))'
+    required: false
+    default: ''
+  plan:
+    description: 'check, publish: the plan file'
+    required: false
+    default: 'versionloom-plan.json'
+  results:
+    description: 'publish: folder with the build jobs output'
+    required: false
+    default: 'versionloom-artifacts'
+  out:
+    description: 'build: folder for the built jars and result files'
+    required: false
+    default: 'versionloom-out'
+  dry-run:
+    description: 'check, publish, upload, table: change nothing, only show what would change'
+    required: false
+    default: 'false'
+  apply:
+    description: 'legacy: change the releases (otherwise a dry run)'
+    required: false
+    default: 'false'
+  token:
+    description: 'Token for the GitHub API'
+    required: false
+    default: ${{ github.token }}
+  modrinth-token:
+    description: 'upload (and check): Modrinth personal access token, from a secret'
+    required: false
+    default: ''
+  curseforge-token:
+    description: 'upload (and check): CurseForge API token, from a secret'
+    required: false
+    default: ''
+  hangar-token:
+    description: 'upload (and check): Hangar API key, from a secret'
+    required: false
+    default: ''
+
+outputs:
+  has_work:
+    description: 'check: "true" when this run has anything to build or change'
+    value: ${{ steps.run.outputs.has_work }}
+  build_count:
+    description: 'check: number of build jobs'
+    value: ${{ steps.run.outputs.build_count }}
+  matrix:
+    description: 'check: the build jobs, for strategy.matrix'
+    value: ${{ steps.run.outputs.matrix }}
+
+runs:
+  using: composite
+  steps:
+    # The CLI is a small Rust program. It is compiled once per VersionLoom version and kept in the
+    # Actions cache, keyed on its source, so a normal run only restores a ready binary (about a second).
+    - id: key
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        hash=$(cat Cargo.toml Cargo.lock $(find src -type f | LC_ALL=C sort) | sha256sum | cut -c1-16)
+        echo "key=versionloom-bin-${RUNNER_OS}-${RUNNER_ARCH}-${hash}" >> "$GITHUB_OUTPUT"
+        echo "dir=$HOME/.cache/versionloom-bin" >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.key.outputs.dir }}
+        key: ${{ steps.key.outputs.key }}
+
+    # A released binary, when the latest release was built from exactly this source. Its checksum
+    # must match the release's SHA256SUMS.txt; anything else falls back to compiling.
+    - id: download
+      if: steps.cache.outputs.cache-hit != 'true' && github.action_repository != ''
+      shell: bash
+      continue-on-error: true
+      env:
+        VL_BIN_DIR: ${{ steps.key.outputs.dir }}
+        VL_REPO: ${{ github.action_repository }}
+        VL_KEY: ${{ steps.key.outputs.key }}
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) name=versionloom-linux-x64 ;;
+          Linux-ARM64) name=versionloom-linux-arm64 ;;
+          macOS-ARM64) name=versionloom-macos-arm64 ;;
+          *) echo "No released binary for $RUNNER_OS $RUNNER_ARCH"; exit 1 ;;
+        esac
+        base="https://github.com/$VL_REPO/releases/latest/download"
+        tmp=$(mktemp -d)
+        curl -fsSL "$base/versionloom-source.txt" -o "$tmp/source.txt"
+        if [ "versionloom-bin-${RUNNER_OS}-${RUNNER_ARCH}-$(tr -d '[:space:]' < "$tmp/source.txt")" != "$VL_KEY" ]; then
+          echo "The latest release was built from other source; compiling instead"
+          exit 1
+        fi
+        curl -fsSL "$base/SHA256SUMS.txt" -o "$tmp/SHA256SUMS.txt"
+        curl -fsSL "$base/$name" -o "$tmp/$name"
+        (cd "$tmp" && grep " $name\$" SHA256SUMS.txt | sha256sum -c -)
+        mkdir -p "$VL_BIN_DIR"
+        install -m 755 "$tmp/$name" "$VL_BIN_DIR/versionloom"
+        echo "Using the released VersionLoom binary"
+
+    - if: steps.cache.outputs.cache-hit != 'true' && steps.download.outcome != 'success'
+      shell: bash
+      env:
+        VL_BIN_DIR: ${{ steps.key.outputs.dir }}
+        CARGO_TARGET_DIR: ${{ runner.temp }}/versionloom-target
+        CARGO_TERM_COLOR: never
+      run: |
+        start=$(date +%s)
+        cargo build --release --locked --quiet --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml" --bin versionloom
+        mkdir -p "$VL_BIN_DIR"
+        cp "$CARGO_TARGET_DIR/release/versionloom" "$VL_BIN_DIR/versionloom"
+        echo "Compiled VersionLoom in $(( $(date +%s) - start )) s"
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      continue-on-error: true
+      with:
+        path: ${{ steps.key.outputs.dir }}
+        key: ${{ steps.key.outputs.key }}
+
+    - id: run
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        MODRINTH_TOKEN: ${{ inputs.modrinth-token }}
+        CURSEFORGE_TOKEN: ${{ inputs.curseforge-token }}
+        HANGAR_TOKEN: ${{ inputs.hangar-token }}
+        VL: ${{ steps.key.outputs.dir }}/versionloom
+        VL_COMMAND: ${{ inputs.command }}
+        VL_CONFIG: ${{ inputs.config }}
+        VL_REBUILD: ${{ inputs.rebuild }}
+        VL_BATCH: ${{ inputs.batch }}
+        VL_PLAN: ${{ inputs.plan }}
+        VL_RESULTS: ${{ inputs.results }}
+        VL_OUT: ${{ inputs.out }}
+        VL_DRY_RUN: ${{ inputs.dry-run }}
+        VL_APPLY: ${{ inputs.apply }}
+      run: |
+        args=(--config "$VL_CONFIG")
+        case "$VL_COMMAND" in
+          check)   args+=(--rebuild "$VL_REBUILD" --out "$VL_PLAN")
+                   if [ "$VL_DRY_RUN" = "true" ]; then args+=(--dry-run); fi ;;
+          build)   args+=(--batch "$VL_BATCH" --out "$VL_OUT") ;;
+          publish) args+=(--plan "$VL_PLAN" --results "$VL_RESULTS")
+                   if [ "$VL_DRY_RUN" = "true" ]; then args+=(--dry-run); fi ;;
+          upload|table) if [ "$VL_DRY_RUN" = "true" ]; then args+=(--dry-run); fi ;;
+          legacy)  if [ "$VL_APPLY" = "true" ]; then args+=(--apply); fi ;;
+          modrinth|validate) ;;
+          *) echo "::error::Unknown VersionLoom command: $VL_COMMAND"; exit 2 ;;
+        esac
+        "$VL" "$VL_COMMAND" "${args[@]}"

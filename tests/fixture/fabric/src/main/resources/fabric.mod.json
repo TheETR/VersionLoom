@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "versionloom_fixture",
+  "version": "${version}",
+  "name": "VersionLoom Fixture",
+  "description": "Test mod for VersionLoom's self-test, built for Minecraft ${minecraftVersion}.",
+  "environment": "*",
+  "entrypoints": { "main": ["dev.versionloom.fixture.FixtureMod"] },
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "${minecraftVersion}",
+    "java": ">=${javaVersion}"
+  }
+}
