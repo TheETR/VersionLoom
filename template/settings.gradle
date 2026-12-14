@@ -1,0 +1,21 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { url = 'https://maven.fabricmc.net/' }
+        mavenCentral()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+        maven { url = 'https://maven.fabricmc.net/' }
+    }
+}
+
+rootProject.name = 'Example'
+// paper: one plugin jar for Paper, Spigot, Purpur and Folia servers from Minecraft 1.13 up.
+// fabric: the Fabric mod for Minecraft 26.1 and newer (the game ships unobfuscated).
+// fabric-legacy: the same mod, built from ../fabric, for Minecraft 1.18.2 to 1.21.11 (obfuscated, remapped).
+include 'paper', 'fabric', 'fabric-legacy'

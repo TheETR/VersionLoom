@@ -49,12 +49,23 @@ fn eula_must_be_accepted_and_mistakes_are_reported() {
 }
 
 #[test]
-fn a_velocity_target_has_no_test_server_yet() {
+fn a_velocity_plugin_is_tested_once_on_the_proxy() {
     let text = format!("{CONFIG}\n[[target]]\nid = \"proxy\"\nplatform = \"velocity\"\nbuild = \"once\"\ncommand = \"x\"\nartifact = \"x.jar\"\n[smoke]\neula = true\ntargets = [\"proxy\"]");
-    let error = versionloom::config::parse_str(&text, Path::new(".")).unwrap_err().to_string();
-    assert!(error.contains("no test server for target proxy yet"), "{error}");
+    let c = versionloom::config::parse_str(&text, Path::new(".")).unwrap();
+    let list = ["1.20.4", "1.20.5", "1.21.1"];
+    let cands: Vec<Candidate> = list.iter().map(|v| Candidate::new(v, Some(500))).collect();
+    let mut cat = FakeCatalog::all();
+    let w = plan_work(&c, &cands, &[], &BTreeSet::new(), &mut |t, cand| availability(c.target(t), &cand.minecraft, cand.days, &mut cat)).unwrap();
+    let all = batches(&c, &w, &mut |v| Ok(java(v))).unwrap();
+    let proxy = all.iter().find(|b| b.target == "proxy").unwrap();
+    assert_eq!(proxy.smoke.len(), 1);
+    assert_eq!((proxy.smoke[0].minecraft.as_str(), proxy.smoke[0].java), ("proxy", versionloom::plan::VELOCITY_JAVA));
+    // Targets that smoke.targets leaves out get no server.
+    assert!(all.iter().filter(|b| b.target != "proxy").all(|b| b.smoke.is_empty()));
+    let bad = text.replace("platform = \"velocity\"", "platform = \"any\"");
+    let error = versionloom::config::parse_str(&bad, Path::new(".")).unwrap_err().to_string();
+    assert!(error.contains("no test server for target proxy"), "{error}");
 }
-
 #[test]
 fn each_new_version_gets_a_server_on_its_own_java() {
     let list = ["1.20.4", "1.20.5", "1.21.1"];
@@ -333,4 +344,79 @@ fn fabric_api_modules_come_from_the_pom() {
             ("fabric-api-base".to_string(), "0.4.9+e62f51a360".to_string()),
         ]
     );
+}
+
+#[test]
+fn each_platform_names_its_jar() {
+    let quilt = jar(&[("quilt.mod.json", br#"{"schema_version":1,"quilt_loader":{"id":"quilted","version":"1"}}"#)]);
+    assert_eq!(smoke::jar_name("quilt", &quilt).unwrap(), "quilted");
+    // A Fabric mod also runs on Quilt.
+    assert_eq!(smoke::jar_name("quilt", &jar(&[("fabric.mod.json", &mod_json("1.21.1"))])).unwrap(), "example");
+    let toml = b"modLoader=\"javafml\"\nloaderVersion=\"[1,)\"\n[[mods]]\nmodId = \"stacks\"\nversion=\"1\"\n[[dependencies.stacks]]\nmodId=\"neoforge\"\n";
+    assert_eq!(smoke::jar_name("neoforge", &jar(&[("META-INF/neoforge.mods.toml", toml)])).unwrap(), "stacks");
+    assert_eq!(smoke::jar_name("forge", &jar(&[("META-INF/mods.toml", toml)])).unwrap(), "stacks");
+    // NeoForge for 1.20.4 and older still reads mods.toml; Forge never reads neoforge.mods.toml.
+    assert_eq!(smoke::jar_name("neoforge", &jar(&[("META-INF/mods.toml", toml)])).unwrap(), "stacks");
+    assert!(smoke::jar_name("forge", &jar(&[("META-INF/neoforge.mods.toml", toml)])).is_err());
+    let unfilled = b"[[mods]]\nmodId=\"${mod_id}\"\n";
+    assert!(smoke::jar_name("forge", &jar(&[("META-INF/mods.toml", unfilled)])).unwrap_err().to_string().contains("placeholders"));
+    let legacy = br#"[{"modid":"oldstacks","name":"Old","version":"1"}]"#;
+    assert_eq!(smoke::jar_name("forge", &jar(&[("mcmod.info", legacy)])).unwrap(), "oldstacks");
+    let list = br#"{"modListVersion":2,"modList":[{"modid":"listed"}]}"#;
+    assert_eq!(smoke::jar_name("forge", &jar(&[("mcmod.info", list)])).unwrap(), "listed");
+    let velocity = jar(&[("velocity-plugin.json", br#"{"id":"proxyplugin","main":"a.B"}"#)]);
+    assert_eq!(smoke::jar_name("velocity", &velocity).unwrap(), "proxyplugin");
+    assert_eq!(smoke::jar_name("folia", &jar(&[("plugin.yml", b"name: Regions\n")])).unwrap(), "Regions");
+    assert_eq!((smoke::stop_command("velocity"), smoke::stop_command("folia")), ("end", "stop"));
+}
+
+#[test]
+fn velocity_runs_its_newest_release() {
+    let project = serde_json::json!({"versions": {"4.0.0": ["4.4.1-SNAPSHOT", "4.4.0"], "3.0.0": ["3.4.0", "3.10.0"]}});
+    assert_eq!(smoke::velocity_pick(&project).as_deref(), Some("4.4.0"));
+    assert_eq!(smoke::velocity_pick(&serde_json::json!({"versions": {"4.0.0": ["4.0.0-SNAPSHOT"]}})), None);
+}
+
+#[test]
+fn forge_starts_from_its_argument_file_or_its_jar() {
+    let dir = std::env::temp_dir().join(format!("vl-forge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let args = dir.join("libraries/net/minecraftforge/forge/1.20.1-47.4.28");
+    std::fs::create_dir_all(&args).unwrap();
+    std::fs::write(args.join("unix_args.txt"), "").unwrap();
+    assert_eq!(smoke::forge_launch(&dir, "1.20.1-47.4.28").unwrap(), vec!["@libraries/net/minecraftforge/forge/1.20.1-47.4.28/unix_args.txt", "nogui"]);
+    for name in ["forge-1.12.2-14.23.5.2859-installer.jar", "forge-1.12.2-14.23.5.2859.jar", "minecraft_server.1.12.2.jar"] {
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    assert_eq!(smoke::forge_launch(&dir, "1.12.2-14.23.5.2859").unwrap(), vec!["-jar", "forge-1.12.2-14.23.5.2859.jar", "nogui"]);
+    assert!(smoke::forge_launch(&dir, "1.16.5-36.2.34").is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Real server logs, recorded on GitHub's runner with small test mods and plugins.
+fn real(name: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/logs").join(name)).unwrap()
+}
+
+#[test]
+fn real_logs_of_every_platform_are_judged() {
+    assert_eq!(smoke::loaded("folia", &real("folia1214-ok.log"), "VersionLoomFixture"), None);
+    let folia = smoke::loaded("folia", &real("folianew-plain.log"), "VersionLoomFixture").unwrap();
+    assert!(folia.starts_with("Folia reported: ") && folia.contains("not marked as supporting Folia"), "{folia}");
+    assert_eq!(smoke::loaded("velocity", &real("velocity-ok.log"), "vlfixture"), None);
+    assert_eq!(smoke::loaded("velocity", &real("velocity-ok.log"), "other").unwrap(), "Velocity did not load the plugin other");
+    assert_eq!(smoke::loaded("quilt", &real("quilt-ok.log"), "versionloom_fixture"), None);
+    assert_eq!(smoke::loaded("quilt", &real("quilt-ok.log"), "other").unwrap(), "Quilt Loader did not list the mod other");
+    assert_eq!(smoke::loaded("neoforge", &real("neo211-ok.log"), "vlfixture"), None);
+    assert_eq!(smoke::loaded("neoforge", &real("neo211-ok.log"), "other").unwrap(), "NeoForge did not find the mod other");
+    let neo = smoke::loaded("neoforge", &real("neolast-missingdep.log"), "vlfixture").unwrap();
+    assert!(neo.starts_with("NeoForge reported: Missing or unsupported mandatory dependencies"), "{neo}");
+    assert!(neo.ends_with("(Mod vlfixture requires nonexistentmod 1 or above)"), "{neo}");
+    assert_eq!(smoke::loaded("forge", &real("forge1201-ok.log"), "vlfixture"), None);
+    let forge = smoke::loaded("forge", &real("forge1201-missingdep.log"), "vlfixture").unwrap();
+    assert!(forge.ends_with("(Mod vlfixture requires nonexistentmod 1 or above)"), "{forge}");
+    assert!(!forge.contains('§'), "{forge}");
+    assert_eq!(smoke::loaded("forge", &real("forge1122-ok.log"), "vlfixture"), None);
+    // The job log starts at the problem.
+    assert!(smoke::excerpt(&real("forge1201-missingdep.log"))[0].contains("Missing or unsupported mandatory dependencies"));
 }

@@ -201,6 +201,9 @@ fn with_server_java(java_versions: String, runs: &[SmokeRun]) -> String {
     lines.join("\n")
 }
 
+/// The Java that runs the Velocity proxy in server tests.
+pub const VELOCITY_JAVA: u32 = 25;
+
 /// One build job of the Actions matrix.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Batch {
@@ -248,6 +251,15 @@ pub fn batches(config: &Config, plan: &WorkPlan, java: &mut dyn FnMut(&str) -> R
             let mut runs = Vec::new();
             for v in &wanted {
                 runs.extend(server(v, None, &mut *java)?);
+            }
+            if target.platform == "velocity" {
+                // A proxy plugin runs on the one newest Velocity, whatever Minecraft versions it covers.
+                runs = runs.pop().map(|mut r| {
+                    r.minecraft = "proxy".into();
+                    r.java = VELOCITY_JAVA;
+                    r.values.clear();
+                    r
+                }).into_iter().collect();
             }
             result.push(Batch {
                 id: target.id.clone(),

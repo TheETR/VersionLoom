@@ -1,0 +1,232 @@
+# VersionLoom by TheETR (https://github.com/TheETR/VersionLoom). MIT License, see LICENSE.
+#
+# The reusable workflow: the whole VersionLoom run in one line of your own workflow.
+#
+#   jobs:
+#     release:
+#       uses: TheETR/VersionLoom/.github/workflows/versionloom.yml@v1
+#       secrets: inherit
+#
+# Your workflow keeps its own triggers (a daily schedule, pushes, a manual run); `versionloom init`
+# writes it for you. A manual run's dry_run, rebuild and legacy inputs are picked up from the event,
+# so they need not be passed on.
+#
+# 1. check:   asks Mojang, the loaders and your releases what is missing. No Java, no build tool. On
+#             a normal day nothing is, and the run ends here.
+# 2. build:   only when something is missing; several Minecraft versions per job. With [smoke], each
+#             new jar is started on a real server before it may be released.
+# 3. publish: creates and updates the releases, then (with [upload]) sends new jars to Modrinth,
+#             CurseForge and Hangar, and (with [table]) updates the README table.
+
+name: VersionLoom
+
+on:
+  workflow_call:
+    inputs:
+      config:
+        description: 'Path of the project config'
+        type: string
+        default: 'versionloom.toml'
+      dry-run:
+        description: 'Build, but change no release and send nothing (a manual run''s dry_run input also turns this on)'
+        type: boolean
+        default: false
+      rebuild:
+        description: 'Minecraft versions to build again, comma-separated, or "all" (default: a manual run''s rebuild input)'
+        type: string
+        default: ''
+      legacy:
+        description: 'skip, dry-run or apply: label releases made before VersionLoom (default: a manual run''s legacy input)'
+        type: string
+        default: ''
+      runs-on:
+        description: 'Runner for every job'
+        type: string
+        default: 'ubuntu-latest'
+      versionloom-repository:
+        description: 'Where VersionLoom itself comes from (change only to try a fork)'
+        type: string
+        default: 'TheETR/VersionLoom'
+      versionloom-ref:
+        description: 'Which VersionLoom: this must match the @ref you call this workflow with'
+        type: string
+        default: 'v1'
+    secrets:
+      MODRINTH_TOKEN:
+        required: false
+      CURSEFORGE_TOKEN:
+        required: false
+      HANGAR_TOKEN:
+        required: false
+    outputs:
+      has_work:
+        description: '"true" when the run had anything to build or change'
+        value: ${{ jobs.check.outputs.has_work }}
+      build_count:
+        description: 'Number of build jobs'
+        value: ${{ jobs.check.outputs.build_count }}
+
+permissions:
+  contents: read
+
+# The action below is checked out into .versionloom, so it does not know where it came from; this
+# lets it fetch the released binary instead of compiling.
+env:
+  VERSIONLOOM_REPOSITORY: ${{ inputs.versionloom-repository }}
+
+jobs:
+  check:
+    name: Check what is missing
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    outputs:
+      has_work: ${{ steps.check.outputs.has_work }}
+      build_count: ${{ steps.check.outputs.build_count }}
+      matrix: ${{ steps.check.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.versionloom-repository }}
+          ref: ${{ inputs.versionloom-ref }}
+          path: .versionloom
+          persist-credentials: false
+      - id: check
+        uses: ./.versionloom
+        with:
+          command: check
+          config: ${{ inputs.config }}
+          rebuild: ${{ inputs.rebuild || github.event.inputs.rebuild || '' }}
+          dry-run: ${{ inputs.dry-run || github.event.inputs.dry_run == 'true' }}
+          # Only used with [upload]: a check notices files a store is still waiting for.
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          hangar-token: ${{ secrets.HANGAR_TOKEN }}
+      - if: steps.check.outputs.has_work == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: versionloom-plan
+          path: versionloom-plan.json
+          retention-days: 7
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: check
+    if: needs.check.outputs.build_count != '0' && needs.check.outputs.build_count != ''
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.check.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.versionloom-repository }}
+          ref: ${{ inputs.versionloom-ref }}
+          path: .versionloom
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java_versions }}
+      # Gradle's plugins and libraries are kept between runs. Minecraft itself (Loom's and ModDevGradle's
+      # caches) is left out: each version is built once, so caching it would only cost time and space.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+          gradle-home-cache-excludes: |
+            caches/fabric-loom
+            caches/neoformruntime
+            caches/forge_gradle
+      # With [smoke]: the downloaded test servers, so running the job again does not fetch them again.
+      - if: matrix.smoke[0] != null
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/versionloom/servers
+          key: versionloom-servers-${{ matrix.target }}-${{ join(matrix.smoke.*.minecraft, '-') }}
+          restore-keys: versionloom-servers-${{ matrix.target }}-
+      - uses: ./.versionloom
+        with:
+          command: build
+          config: ${{ inputs.config }}
+          batch: ${{ toJSON(matrix) }}
+          out: versionloom-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: versionloom-build-${{ matrix.id }}
+          path: versionloom-out
+          retention-days: 7
+
+  publish:
+    name: Publish releases
+    needs: [check, build]
+    # Runs even if a build job broke: what did build is published, the next run retries the rest.
+    if: >-
+      always() &&
+      needs.check.result == 'success' &&
+      needs.check.outputs.has_work == 'true' &&
+      needs.build.result != 'cancelled'
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.versionloom-repository }}
+          ref: ${{ inputs.versionloom-ref }}
+          path: .versionloom
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: versionloom-*
+          path: versionloom-artifacts
+      - uses: ./.versionloom
+        with:
+          command: publish
+          config: ${{ inputs.config }}
+          plan: versionloom-artifacts/versionloom-plan/versionloom-plan.json
+          results: versionloom-artifacts
+          dry-run: ${{ inputs.dry-run || github.event.inputs.dry_run == 'true' }}
+      # With [upload]: new jars go on to Modrinth, CurseForge and Hangar. A store whose secret is not set
+      # is skipped with a warning.
+      - uses: ./.versionloom
+        with:
+          command: upload
+          config: ${{ inputs.config }}
+          dry-run: ${{ inputs.dry-run || github.event.inputs.dry_run == 'true' }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          hangar-token: ${{ secrets.HANGAR_TOKEN }}
+      # With [table]: the compatibility table in the README.
+      - uses: ./.versionloom
+        with:
+          command: table
+          config: ${{ inputs.config }}
+          dry-run: ${{ inputs.dry-run || github.event.inputs.dry_run == 'true' }}
+
+  legacy:
+    name: Legacy label
+    needs: [publish]
+    if: >-
+      always() &&
+      (inputs.legacy || github.event.inputs.legacy || 'skip') != 'skip'
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.versionloom-repository }}
+          ref: ${{ inputs.versionloom-ref }}
+          path: .versionloom
+          persist-credentials: false
+      - uses: ./.versionloom
+        with:
+          command: legacy
+          config: ${{ inputs.config }}
+          apply: ${{ (inputs.legacy || github.event.inputs.legacy) == 'apply' }}

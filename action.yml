@@ -9,7 +9,7 @@ branding:
 
 inputs:
   command:
-    description: 'check, build, publish, upload, table, legacy, modrinth or validate'
+    description: 'check, build, publish, upload, stores, table, legacy, modrinth or validate'
     required: true
   config:
     description: 'Path of the project config'
@@ -93,18 +93,19 @@ runs:
     # A released binary, when the latest release was built from exactly this source. Its checksum
     # must match the release's SHA256SUMS.txt; anything else falls back to compiling.
     - id: download
-      if: steps.cache.outputs.cache-hit != 'true' && github.action_repository != ''
+      if: steps.cache.outputs.cache-hit != 'true' && (github.action_repository != '' || env.VERSIONLOOM_REPOSITORY != '')
       shell: bash
       continue-on-error: true
       env:
         VL_BIN_DIR: ${{ steps.key.outputs.dir }}
-        VL_REPO: ${{ github.action_repository }}
+        VL_REPO: ${{ github.action_repository || env.VERSIONLOOM_REPOSITORY }}
         VL_KEY: ${{ steps.key.outputs.key }}
       run: |
         case "$RUNNER_OS-$RUNNER_ARCH" in
           Linux-X64) name=versionloom-linux-x64 ;;
           Linux-ARM64) name=versionloom-linux-arm64 ;;
           macOS-ARM64) name=versionloom-macos-arm64 ;;
+          macOS-X64) name=versionloom-macos-x64 ;;
           *) echo "No released binary for $RUNNER_OS $RUNNER_ARCH"; exit 1 ;;
         esac
         base="https://github.com/$VL_REPO/releases/latest/download"
@@ -168,7 +169,8 @@ runs:
                    if [ "$VL_DRY_RUN" = "true" ]; then args+=(--dry-run); fi ;;
           upload|table) if [ "$VL_DRY_RUN" = "true" ]; then args+=(--dry-run); fi ;;
           legacy)  if [ "$VL_APPLY" = "true" ]; then args+=(--apply); fi ;;
-          modrinth|validate) ;;
+          modrinth|validate|version) ;;
+          stores)  args+=(--strict) ;;
           *) echo "::error::Unknown VersionLoom command: $VL_COMMAND"; exit 2 ;;
         esac
         "$VL" "$VL_COMMAND" "${args[@]}"

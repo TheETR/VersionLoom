@@ -1,0 +1,64 @@
+# VersionLoom's self-test for the loaders beyond Paper and Fabric: a tiny plugin or mod for Folia,
+# Velocity, Quilt, NeoForge and Forge (built by build.sh with javac, no Gradle), started on a real
+# server of each. Nothing is released from it: the self-test runs `check --ci` and `build --all`.
+
+name = "VersionLoomLoaders"
+
+[version]
+value = "0.1.0"
+
+[minecraft]
+minimum = "1.12.2"
+maximum = "1.21.4"
+
+[ci]
+versions = ["1.12.2", "1.20.1", "1.21.1", "1.21.4"]
+newest = false
+
+[[target]]
+id = "folia"
+platform = "folia"
+build = "once"
+minimum = "1.21.4"
+jdk = 21
+command = "./build.sh folia 1.21.4 $JAVA_HOME_{{jdk}}_X64"
+artifact = "out/folia/*.jar"
+
+[[target]]
+id = "velocity"
+platform = "velocity"
+build = "once"
+jdk = 21
+command = "./build.sh velocity 0 $JAVA_HOME_{{jdk}}_X64"
+artifact = "out/velocity/*.jar"
+
+[[target]]
+id = "quilt"
+platform = "quilt"
+build = "per-version"
+minimum = "1.21.1"
+jdk = 21
+command = "./build.sh quilt {{minecraft}} $JAVA_HOME_{{jdk}}_X64"
+artifact = "out/quilt/*.jar"
+
+[[target]]
+id = "neoforge"
+platform = "neoforge"
+build = "per-version"
+minimum = "1.21.1"
+jdk = 21
+command = "./build.sh neoforge {{minecraft}} $JAVA_HOME_{{jdk}}_X64"
+artifact = "out/neoforge/*.jar"
+
+[[target]]
+id = "forge"
+platform = "forge"
+build = "per-version"
+minimum = "1.12.2"
+jdk = 21
+command = "./build.sh forge {{minecraft}} $JAVA_HOME_{{jdk}}_X64"
+artifact = "out/forge/*.jar"
+
+# eula = true accepts the Minecraft EULA (https://aka.ms/MinecraftEULA) for these test servers.
+[smoke]
+eula = true

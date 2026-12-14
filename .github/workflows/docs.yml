@@ -1,0 +1,58 @@
+name: Docs
+
+# Builds the documentation site (docs/, VitePress) on every change to it, and publishes it to GitHub
+# Pages from the default branch. Pages needs the repository to be public and Settings → Pages →
+# Source set to "GitHub Actions"; until then only the build runs.
+
+on:
+  push:
+    branches: ['**']
+    paths: ['docs/**', '.github/workflows/docs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # "last updated" dates come from the history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - if: github.ref_name == github.event.repository.default_branch && !github.event.repository.private
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/.vitepress/dist
+
+  deploy:
+    name: Publish
+    needs: build
+    if: github.ref_name == github.event.repository.default_branch && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

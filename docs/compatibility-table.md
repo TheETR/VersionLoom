@@ -1,7 +1,5 @@
 # Compatibility table
 
-[README](../README.md) · [Configuration](configuration.md) · [Uploads](uploads.md) · [Server test](server-test.md) · [Compatibility table](compatibility-table.md) · [How it works](how-it-works.md) · [Reference](reference.md)
-
 Put these two lines in your README where the table should go:
 
 ```markdown

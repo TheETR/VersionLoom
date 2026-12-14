@@ -14,6 +14,8 @@ use crate::{fail, time, Error, Result};
 pub const USER_AGENT: &str = concat!("VersionLoom/", env!("CARGO_PKG_VERSION"), " (+https://github.com/TheETR/VersionLoom)");
 const MOJANG_MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const PAPER_PROJECT: &str = "https://fill.papermc.io/v3/projects/paper";
+const FOLIA_PROJECT: &str = "https://fill.papermc.io/v3/projects/folia";
+const YARN: &str = "https://meta.fabricmc.net/v2/versions/yarn";
 const FABRIC_API_MAVEN: &str = "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml";
 const FABRIC_API_MODRINTH: &str = "https://api.modrinth.com/v2/project/fabric-api/version";
 const FABRIC_LOADERS: &str = "https://meta.fabricmc.net/v2/versions/loader";
@@ -93,6 +95,9 @@ pub struct LiveCatalog {
     forge: Option<BTreeMap<String, String>>,
     quilt_games: Option<BTreeSet<String>>,
     quilt_loader: Option<String>,
+    folia_versions: Option<BTreeSet<String>>,
+    folia_builds: HashMap<String, bool>,
+    yarn: HashMap<String, Option<String>>,
 }
 
 impl LiveCatalog {
@@ -216,5 +221,40 @@ impl Catalog for LiveCatalog {
             self.quilt_loader = Some(platforms::quilt_loader_pick(&list).ok_or_else(|| fail!("Quilt lists no loader"))?);
         }
         Ok(self.quilt_loader.clone().unwrap())
+    }
+
+    fn folia_available(&mut self, minecraft: &str) -> Result<bool> {
+        if self.folia_versions.is_none() {
+            let project = self.get(FOLIA_PROJECT)?;
+            self.folia_versions = Some(platforms::paper_version_list(&project));
+        }
+        if !self.folia_versions.as_ref().unwrap().contains(minecraft) {
+            return Ok(false);
+        }
+        if let Some(v) = self.folia_builds.get(minecraft) {
+            return Ok(*v);
+        }
+        let builds = match self.get(&format!("{FOLIA_PROJECT}/versions/{minecraft}/builds")) {
+            Ok(b) => b,
+            Err(e) if e.status() == Some(404) => Value::Array(vec![]),
+            Err(e) => return Err(e),
+        };
+        let has = builds.as_array().is_some_and(|b| !b.is_empty());
+        self.folia_builds.insert(minecraft.to_string(), has);
+        Ok(has)
+    }
+
+    fn yarn(&mut self, minecraft: &str) -> Result<Option<String>> {
+        if let Some(v) = self.yarn.get(minecraft) {
+            return Ok(v.clone());
+        }
+        let list = match self.get(&format!("{YARN}/{minecraft}")) {
+            Ok(l) => l,
+            Err(e) if e.status() == Some(404) => Value::Array(vec![]),
+            Err(e) => return Err(e),
+        };
+        let found = platforms::yarn_pick(&list);
+        self.yarn.insert(minecraft.to_string(), found.clone());
+        Ok(found)
     }
 }

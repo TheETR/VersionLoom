@@ -1,0 +1,19 @@
+/* The logo is pixel art: keep its pixels sharp at any size. */
+.VPNavBarTitle .logo,
+.VPHero .image-src {
+  image-rendering: pixelated;
+}
+
+:root {
+  --vp-c-brand-1: #3b7d4f;
+  --vp-c-brand-2: #4a9a62;
+  --vp-c-brand-3: #3b7d4f;
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #3b7d4f 30%, #c98a1e);
+}
+
+.dark {
+  --vp-c-brand-1: #6cc489;
+  --vp-c-brand-2: #57b175;
+  --vp-c-brand-3: #3b7d4f;
+}

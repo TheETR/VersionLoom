@@ -11,7 +11,13 @@ name: Self-test
 #    hand; the weekly run skips it. Real releases only where they notify nobody: on push in a private
 #    repository, or by hand. On push in a public repository the builds and server tests run the same,
 #    and publishing is a dry run that must show exactly the expected releases.
-# 4. Release: after a push to the default branch, when the version in Cargo.toml has no release yet
+# 4. Other loaders: a tiny Folia and Velocity plugin and Quilt, NeoForge and Forge mod (tests/loaders) are
+#    built and started on real servers, Forge 1.12.2 on Java 8 among them.
+# 5. Template: the template project (template/) builds on its own defaults, `versionloom init` reads it,
+#    and its pull request versions are built and started on real Paper and Fabric servers.
+# 6. Reusable workflow: .github/workflows/versionloom.yml, called the way a project calls it, on the
+#    fixture project, with publishing as a dry run.
+# 7. Release: after a push to the default branch, when the version in Cargo.toml has no release yet
 #    and everything above passed, the Release workflow builds and publishes VersionLoom's binaries.
 
 on:
@@ -23,6 +29,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'tests/**'
+      - 'template/**'
+      - '.github/workflows/versionloom.yml'
       - 'examples/**'
       - 'action.yml'
       - '.github/workflows/selftest.yml'
@@ -100,6 +108,129 @@ jobs:
       - name: Legacy label preview (dry run, changes nothing)
         run: |
           "$HOME/.cache/versionloom-bin/versionloom" legacy --config "$CONFIG" --plugin-version 1.1.0 --repository TheETR/ConfigStackMC --before 2026-12-12
+
+  loaders:
+    name: Other loaders / build and server test
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+            25
+            21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/versionloom/servers
+          key: versionloom-loader-servers-${{ github.run_id }}
+          restore-keys: versionloom-loader-servers-
+      # Any command sets up the CLI.
+      - uses: ./
+        with:
+          command: validate
+          config: tests/loaders/versionloom.toml
+      - name: Plan the pull request versions of every loader
+        run: |
+          VL="$HOME/.cache/versionloom-bin/versionloom"
+          "$VL" check --ci --config tests/loaders/versionloom.toml --out loaders-plan.json
+          jq -r '.batches[] | "\(.name): \([.items[].minecraft // "once"] | join(" ")), servers: \([.smoke[].minecraft] | join(" "))"' loaders-plan.json
+      - name: Build each one and start it on a real server
+        run: |
+          "$HOME/.cache/versionloom-bin/versionloom" build --all --plan loaders-plan.json --config tests/loaders/versionloom.toml --out loaders-out --strict
+      - name: Every server test passed
+        if: always()
+        run: |
+          jq -s add loaders-out/server-tests/*.json > server-tests.json
+          jq -r '.[] | "\(.target) \(.minecraft) on Java \(.java): \(if .passed then "loaded" else "FAILED: \(.reason)" end), \(.setup_seconds) s download, \(.run_seconds) s server"' server-tests.json | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .passed)' server-tests.json
+          for t in folia velocity quilt neoforge forge; do jq -e --arg t "$t" 'any(.[]; .target == $t)' server-tests.json > /dev/null || { echo "::error::no server test for $t"; exit 1; }; done
+          jq -e 'any(.[]; .target == "forge" and .minecraft == "1.12.2" and .java == 8)' server-tests.json
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: loader-server-logs
+          path: loaders-out/server-tests
+          retention-days: 3
+
+  template:
+    name: Template / build and server test
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          gradle-home-cache-excludes: |
+            caches/fabric-loom
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/versionloom/servers
+          key: versionloom-template-servers-${{ github.run_id }}
+          restore-keys: versionloom-template-servers-
+      - uses: ./
+        with:
+          command: validate
+          config: template/versionloom.toml
+      - name: A plain build works on its defaults
+        working-directory: template
+        run: |
+          ./gradlew build --stacktrace
+          ls paper/build/libs fabric/build/libs fabric-legacy/build/libs
+      - name: versionloom init reads the template the same way
+        run: |
+          cp -r template /tmp/template-init && rm /tmp/template-init/versionloom.toml
+          cd /tmp/template-init && "$HOME/.cache/versionloom-bin/versionloom" init --force
+          "$HOME/.cache/versionloom-bin/versionloom" validate
+      - name: Plan the pull request versions
+        run: |
+          VL="$HOME/.cache/versionloom-bin/versionloom"
+          "$VL" check --ci --config template/versionloom.toml --out template-plan.json
+          jq -r '.batches[] | "\(.name): \([.items[].minecraft // "once"] | join(" ")), servers: \([.smoke[].minecraft] | join(" "))"' template-plan.json
+      - name: Build each one and start it on a real server
+        run: |
+          "$HOME/.cache/versionloom-bin/versionloom" build --all --plan template-plan.json --config template/versionloom.toml --out template-out --strict
+      - name: Every server test passed
+        if: always()
+        run: |
+          jq -s add template-out/server-tests/*.json > server-tests.json
+          jq -r '.[] | "\(.target) \(.minecraft) on Java \(.java): \(if .passed then "loaded" else "FAILED: \(.reason)" end)"' server-tests.json | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .passed)' server-tests.json
+          for t in paper fabric; do jq -e --arg t "$t" 'any(.[]; .target == $t)' server-tests.json > /dev/null || { echo "::error::no server test for $t"; exit 1; }; done
+          jq -e 'any(.[]; .target == "fabric" and .minecraft == "1.18.2")' server-tests.json
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: template-server-logs
+          path: template-out/server-tests
+          retention-days: 3
+
+  # The reusable workflow, called the way a project calls it, on the fixture project. Publishing is a
+  # dry run, so nothing is released.
+  reusable:
+    name: Reusable workflow
+    needs: unit
+    if: github.event_name != 'schedule'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/versionloom.yml
+    with:
+      config: tests/fixture/versionloom.toml
+      dry-run: true
+      versionloom-repository: ${{ github.repository }}
+      versionloom-ref: ${{ github.sha }}
 
   e2e-check:
     name: End to end / check
@@ -261,13 +392,16 @@ jobs:
 
   release:
     name: Release
-    needs: [unit, configstackmc-plan, e2e-publish, version]
+    needs: [unit, configstackmc-plan, loaders, template, reusable, e2e-publish, version]
     if: >-
       always() && github.event_name == 'push'
       && github.ref_name == github.event.repository.default_branch
       && needs.version.outputs.new == 'true'
       && needs.unit.result == 'success'
       && needs.configstackmc-plan.result == 'success'
+      && needs.loaders.result == 'success'
+      && needs.template.result == 'success'
+      && needs.reusable.result == 'success'
       && needs.e2e-publish.result == 'success'
     permissions:
       contents: write

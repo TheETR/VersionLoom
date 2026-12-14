@@ -1,10 +1,12 @@
 name: Release
 
-# Builds the VersionLoom binary for Linux, macOS and Windows and attaches them to a GitHub release:
+# Builds the VersionLoom binary for Linux (static, so it also runs on Alpine and Termux), macOS and
+# Windows and attaches them to a GitHub release:
 # on a version tag (v1.2.0) pushed by hand, or from the Self-test after a push to the default branch
 # when the version in Cargo.toml has no release yet and every test passed. The action downloads the
 # matching binary from the latest release when its source is the same as the action's, so projects
-# using VersionLoom need not compile it.
+# using VersionLoom need not compile it. The major tag (v1) then moves to the new release, so
+# `uses: TheETR/VersionLoom@v1` and the reusable workflow at @v1 get every compatible update.
 
 on:
   push:
@@ -38,23 +40,30 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { name: linux-x64, os: ubuntu-latest, file: versionloom }
-          - { name: linux-arm64, os: ubuntu-24.04-arm, file: versionloom }
-          - { name: macos-arm64, os: macos-latest, file: versionloom }
-          - { name: windows-x64, os: windows-latest, file: versionloom.exe }
+          - { name: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl, file: versionloom }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, file: versionloom }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, file: versionloom }
+          - { name: macos-x64, os: macos-latest, target: x86_64-apple-darwin, file: versionloom }
+          - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc, file: versionloom.exe }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked --release
         if: matrix.name == 'linux-x64'
-      - run: cargo build --locked --release --bin versionloom
+      - if: contains(matrix.target, 'musl')
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --locked --release --bin versionloom --target ${{ matrix.target }}
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
       - shell: bash
         run: |
           ext=""
           [ "${{ matrix.file }}" = "versionloom.exe" ] && ext=".exe"
           mkdir dist
-          cp "target/release/${{ matrix.file }}" "dist/versionloom-${{ matrix.name }}$ext"
+          cp "target/${{ matrix.target }}/release/${{ matrix.file }}" "dist/versionloom-${{ matrix.name }}$ext"
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.name }}
@@ -85,3 +94,16 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then where=--verify-tag; else where="--target=$GITHUB_SHA"; fi
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "VersionLoom $TAG" --generate-notes "$where"
+      - name: Move the major tag to this release
+        if: ${{ !contains(inputs.tag || github.ref_name, '-') }}
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          major="${TAG%%.*}"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$major" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$major" -f sha="$sha" -F force=true > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$major" -f sha="$sha" > /dev/null
+          fi
+          echo "$major now points to $TAG ($sha)"

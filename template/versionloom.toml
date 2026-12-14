@@ -1,0 +1,83 @@
+# VersionLoom (https://github.com/TheETR/VersionLoom) builds this project for every Minecraft version
+# it supports, tests each jar on a real server and makes one GitHub release per group of Minecraft
+# versions that share the same jar. The workflow in .github/workflows/versionloom.yml runs it.
+
+name = "Example"
+
+# Where the version of the plugin and the mod lives. Releases are named after it.
+[version]
+file = "gradle.properties"
+pattern = "^mod_version\\s*=\\s*(\\S+)"
+
+[minecraft]
+minimum = "1.13"
+
+[release]
+title = "{{name}} v{{version}}, MC {{span}}{{latest}}"
+latest_label = " (latest)"
+
+# Pull requests build these Minecraft versions only: the oldest Fabric version and each place where
+# the Fabric project or its Java version changes. The newest version is added on its own.
+[ci]
+versions = ["1.18.2", "1.20.4", "1.20.5", "1.21.11", "26.1"]
+
+# Each jar is started on a real server before it is released, and held back if it does not load.
+# eula = true accepts the Minecraft EULA (https://aka.ms/MinecraftEULA) for these test servers.
+[smoke]
+eula = true
+
+# Send new jars on to Modrinth and CurseForge too (CurseForge takes the Fabric mod, Modrinth both).
+# repository secrets named MODRINTH_TOKEN and CURSEFORGE_TOKEN; a store without its token is skipped.
+# See https://theetr.github.io/VersionLoom/uploads
+# [upload.modrinth]
+# project = "your-modrinth-project-id"
+#
+# [upload.curseforge]
+# project = 123456
+
+# One plugin jar for every server from 1.13 up, built once and attached to every release.
+[[target]]
+id = "paper"
+platform = "paper"
+build = "once"
+label = "Paper, Spigot, Purpur or Folia server"
+install_to = "plugins/"
+loaders = ["paper", "spigot", "bukkit", "purpur", "folia"]
+minimum = "1.13"
+jdk = 21
+run_jdk = 25
+command = "chmod +x ./gradlew && ./gradlew :paper:build --configure-on-demand --stacktrace -Porg.gradle.java.installations.fromEnv=JAVA_HOME_{{jdk}}_X64 -Pjava_version=21"
+artifact = "paper/build/libs/*-paper.jar"
+requirements = "The Paper jar is the same plugin in every release and works on servers from Minecraft 1.13 up."
+
+# A Fabric jar for each Minecraft version. Versions whose jars come out the same share one release.
+[[target]]
+id = "fabric"
+platform = "fabric"
+build = "per-version"
+label = "Fabric"
+install_to = "mods/"
+loaders = ["fabric"]
+minimum = "1.18.2"
+fabric_api = true
+wait_days = 14        # a new Minecraft hotfix may wait this long for Fabric API
+jdk = "game"
+jdk_min = 21
+run_jdk = 25
+command = """chmod +x ./gradlew && ./gradlew :{{project}}:clean :{{project}}:build --configure-on-demand --stacktrace \
+  -Porg.gradle.java.installations.fromEnv=JAVA_HOME_{{jdk}}_X64 -Pjava_version={{java}} \
+  -Pminecraft_version={{minecraft}} -Pfabric_loader_version={{fabric_loader}} -Pfabric_api_version={{fabric_api}}"""
+artifact = "{{project}}/build/libs/*.jar"
+exclude = ["*-sources.jar", "*-dev.jar"]
+patch = "fabric.mod.json"     # the shared jar names exactly the versions it is released for
+requirements = "Needs Fabric Loader {{fabric_loader}} or newer, Fabric API and Java {{java}} or newer."
+missing = "There is no Fabric jar yet: {{reason}}. It is added to this release once it is out."
+
+# Minecraft 26.1 and newer build in the "fabric" project, older versions in "fabric-legacy".
+[[target.variant]]
+when = ">=26.1"
+project = "fabric"
+
+[[target.variant]]
+when = "<26.1"
+project = "fabric-legacy"

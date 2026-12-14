@@ -1,0 +1,81 @@
+2026-12-14 08:07:59,223 main WARN Disabling terminal, you're running in an unsupported environment.
+[08:07:59] [main/INFO] [LaunchWrapper]: Loading tweak class name net.minecraftforge.fml.common.launcher.FMLServerTweaker
+[08:07:59] [main/INFO] [LaunchWrapper]: Using primary tweak class name net.minecraftforge.fml.common.launcher.FMLServerTweaker
+[08:07:59] [main/INFO] [LaunchWrapper]: Calling tweak class net.minecraftforge.fml.common.launcher.FMLServerTweaker
+[08:07:59] [main/INFO] [FML]: Forge Mod Loader version 14.23.5.2859 for Minecraft 1.12.2 loading
+[08:07:59] [main/INFO] [FML]: Java is OpenJDK 64-Bit Server VM, version 1.8.0_514, running on Linux:amd64:7.0.0-1020-azure, installed at /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/8.0.514-1/x64/jre
+[08:07:59] [main/INFO] [FML]: Searching /home/runner/work/project/s/forge1122/./mods for mods
+[08:07:59] [main/INFO] [LaunchWrapper]: Loading tweak class name net.minecraftforge.fml.common.launcher.FMLInjectionAndSortingTweaker
+[08:07:59] [main/INFO] [LaunchWrapper]: Loading tweak class name net.minecraftforge.fml.common.launcher.FMLDeobfTweaker
+[08:07:59] [main/INFO] [LaunchWrapper]: Calling tweak class net.minecraftforge.fml.common.launcher.FMLInjectionAndSortingTweaker
+[08:07:59] [main/INFO] [LaunchWrapper]: Calling tweak class net.minecraftforge.fml.common.launcher.FMLInjectionAndSortingTweaker
+[08:07:59] [main/INFO] [LaunchWrapper]: Calling tweak class net.minecraftforge.fml.relauncher.CoreModManager$FMLPluginWrapper
+[08:08:01] [main/INFO] [FML]: Found valid fingerprint for Minecraft Forge. Certificate fingerprint e3c3d50c7c986df74c645c0ac54639741c90a557
+[08:08:01] [main/INFO] [LaunchWrapper]: Calling tweak class net.minecraftforge.fml.relauncher.CoreModManager$FMLPluginWrapper
+[08:08:01] [main/INFO] [LaunchWrapper]: Calling tweak class net.minecraftforge.fml.common.launcher.FMLDeobfTweaker
+[08:08:01] [main/INFO] [LaunchWrapper]: Loading tweak class name net.minecraftforge.fml.common.launcher.TerminalTweaker
+[08:08:01] [main/INFO] [LaunchWrapper]: Calling tweak class net.minecraftforge.fml.common.launcher.TerminalTweaker
+[08:08:02] [main/INFO] [LaunchWrapper]: Launching wrapped minecraft {net.minecraft.server.MinecraftServer}
+[08:08:05] [Server thread/INFO] [minecraft/DedicatedServer]: Starting minecraft server version 1.12.2
+[08:08:05] [Server thread/INFO] [FML]: MinecraftForge v14.23.5.2859 Initialized
+[08:08:05] [Server thread/INFO] [FML]: Starts to replace vanilla recipe ingredients with ore ingredients.
+[08:08:05] [Server thread/INFO] [FML]: Invalid recipe found with multiple oredict ingredients in the same ingredient...
+[08:08:05] [Server thread/INFO] [FML]: Replaced 1227 ore ingredients
+[08:08:05] [Server thread/INFO] [FML]: Config directory created successfully
+[08:08:05] [Server thread/INFO] [FML]: Searching /home/runner/work/project/s/forge1122/./mods for mods
+[08:08:05] [Server thread/INFO] [FML]: Forge Mod Loader has identified 5 mods to load
+[08:08:06] [Server thread/WARN] [FML]: Missing English translation for FML: assets/fml/lang/en_us.lang
+[08:08:06] [Server thread/WARN] [FML]: Missing English translation for vlfixture: assets/vlfixture/lang/en_us.lang
+[08:08:06] [Server thread/INFO] [FML]: Attempting connection with missing mods [minecraft, mcp, FML, forge, vlfixture] at CLIENT
+[08:08:06] [Server thread/INFO] [FML]: Attempting connection with missing mods [minecraft, mcp, FML, forge, vlfixture] at SERVER
+[08:08:06] [Server thread/INFO] [STDOUT]: [dev.vl.Fixture:<init>:1]: VersionLoom fixture loaded
+[08:08:06] [Server thread/INFO] [FML]: Processing ObjectHolder annotations
+[08:08:06] [Server thread/INFO] [FML]: Found 1168 ObjectHolder annotations
+[08:08:06] [Server thread/INFO] [FML]: Identifying ItemStackHolder annotations
+[08:08:06] [Server thread/INFO] [FML]: Found 0 ItemStackHolder annotations
+[08:08:06] [Server thread/INFO] [FML]: Configured a dormant chunk cache size of 0
+[08:08:06] [Server thread/INFO] [FML]: Applying holder lookups
+[08:08:06] [Forge Version Check/INFO] [forge.VersionCheck]: [forge] Starting version check at http://files.minecraftforge.net/maven/net/minecraftforge/forge/promotions_slim.json
+[08:08:06] [Server thread/INFO] [FML]: Holder lookups applied
+[08:08:06] [Server thread/INFO] [FML]: Applying holder lookups
+[08:08:06] [Server thread/INFO] [FML]: Holder lookups applied
+[08:08:06] [Server thread/INFO] [FML]: Applying holder lookups
+[08:08:06] [Server thread/INFO] [FML]: Holder lookups applied
+[08:08:06] [Server thread/INFO] [FML]: Applying holder lookups
+[08:08:06] [Server thread/INFO] [FML]: Holder lookups applied
+[08:08:06] [Server thread/INFO] [FML]: Injecting itemstacks
+[08:08:06] [Server thread/INFO] [FML]: Itemstack injection complete
+[08:08:06] [Server thread/INFO] [minecraft/DedicatedServer]: Loading properties
+[08:08:07] [Server thread/INFO] [minecraft/DedicatedServer]: Default game type: SURVIVAL
+[08:08:07] [Server thread/INFO] [minecraft/DedicatedServer]: Generating keypair
+[08:08:07] [Server thread/INFO] [minecraft/DedicatedServer]: Starting Minecraft server on *:30004
+[08:08:07] [Server thread/INFO] [minecraft/NetworkSystem]: Using epoll channel type
+[08:08:07] [Server thread/WARN] [minecraft/DedicatedServer]: **** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!
+[08:08:07] [Server thread/WARN] [minecraft/DedicatedServer]: The server will make no attempt to authenticate usernames. Beware.
+[08:08:07] [Server thread/WARN] [minecraft/DedicatedServer]: While this makes the game possible to play without internet access, it also opens up the ability for hackers to connect with any username they choose.
+[08:08:07] [Server thread/WARN] [minecraft/DedicatedServer]: To change this, set "online-mode" to "true" in the server.properties file.
+[08:08:07] [Server thread/INFO] [FML]: Applying holder lookups
+[08:08:07] [Server thread/INFO] [FML]: Holder lookups applied
+[08:08:07] [Server thread/INFO] [FML]: Injecting itemstacks
+[08:08:07] [Server thread/INFO] [FML]: Itemstack injection complete
+[08:08:07] [Forge Version Check/INFO] [forge.VersionCheck]: [forge] Found status: UP_TO_DATE Target: null
+[08:08:07] [Server thread/INFO] [FML]: Forge Mod Loader has successfully loaded 5 mods
+[08:08:07] [Server thread/INFO] [minecraft/DedicatedServer]: Preparing level "world"
+[08:08:07] [Server thread/INFO] [FML]: Loading dimension 0 (world) (net.minecraft.server.dedicated.DedicatedServer@1432507e)
+[08:08:08] [Server thread/INFO] [minecraft/AdvancementList]: Loaded 488 advancements
+[08:08:09] [Server thread/INFO] [FML]: Loading dimension -1 (world) (net.minecraft.server.dedicated.DedicatedServer@1432507e)
+[08:08:09] [Server thread/INFO] [FML]: Loading dimension 1 (world) (net.minecraft.server.dedicated.DedicatedServer@1432507e)
+[08:08:09] [Server thread/INFO] [minecraft/MinecraftServer]: Preparing start region for level 0
+[08:08:10] [Server thread/INFO] [minecraft/MinecraftServer]: Preparing spawn area: 46%
+[08:08:10] [Server thread/INFO] [minecraft/DedicatedServer]: Done (2.999s)! For help, type "help" or "?"
+[08:08:10] [Server thread/INFO] [FML]: Unloading dimension -1
+[08:08:10] [Server thread/INFO] [FML]: Unloading dimension 1
+[08:08:13] [Server thread/INFO] [minecraft/DedicatedServer]: Stopping the server
+[08:08:13] [Server thread/INFO] [minecraft/MinecraftServer]: Stopping server
+[08:08:13] [Server thread/INFO] [minecraft/MinecraftServer]: Saving players
+[08:08:13] [Server thread/INFO] [minecraft/MinecraftServer]: Saving worlds
+[08:08:13] [Server thread/INFO] [minecraft/MinecraftServer]: Saving chunks for level 'world'/overworld
+[08:08:14] [Server thread/INFO] [FML]: Unloading dimension 0
+[08:08:14] [Server Shutdown Thread/INFO] [minecraft/MinecraftServer]: Stopping server
+[08:08:14] [Server Shutdown Thread/INFO] [minecraft/MinecraftServer]: Saving players
+[08:08:14] [Server Shutdown Thread/INFO] [minecraft/MinecraftServer]: Saving worlds

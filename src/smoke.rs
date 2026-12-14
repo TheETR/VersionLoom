@@ -1,7 +1,8 @@
 // VersionLoom by TheETR (https://github.com/TheETR/VersionLoom). MIT License, see LICENSE.
 
-//! Server tests: start a real Paper or Fabric server with a jar that was just built, check that the
-//! plugin or mod loaded, and stop it again. Opt-in with [smoke] in versionloom.toml.
+//! Server tests: start a real server (Paper, Folia, Velocity, Fabric, Quilt, NeoForge or Forge) with a
+//! jar that was just built, check that the plugin or mod loaded, and stop it again. Opt-in with [smoke]
+//! in versionloom.toml.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
@@ -22,6 +23,13 @@ use crate::{fail, jars, versions, Result};
 const PAPER_PROJECT: &str = "https://fill.papermc.io/v3/projects/paper";
 const FABRIC_META: &str = "https://meta.fabricmc.net/v2";
 const FABRIC_MAVEN: &str = "https://maven.fabricmc.net/net/fabricmc/fabric-api";
+const FOLIA_PROJECT: &str = "https://fill.papermc.io/v3/projects/folia";
+const VELOCITY_PROJECT: &str = "https://fill.papermc.io/v3/projects/velocity";
+const QUILT_LOADERS: &str = "https://meta.quiltmc.org/v3/versions/loader";
+const QUILT_INSTALLERS: &str = "https://meta.quiltmc.org/v3/versions/installer";
+const QUILT_MAVEN: &str = "https://maven.quiltmc.org/repository/release/org/quiltmc";
+const NEOFORGE_MAVEN: &str = "https://maven.neoforged.net/releases/net/neoforged/neoforge";
+const FORGE_MAVEN: &str = "https://maven.minecraftforge.net/net/minecraftforge/forge";
 /// Ports for the test servers; server n of a job listens on FIRST_PORT + n.
 const FIRST_PORT: u16 = 30065;
 
@@ -44,7 +52,7 @@ pub struct Outcome {
 
 /// What was in the plugins or mods folder, for the job log of a failed test: each jar's size and, for a
 /// Fabric mod, its id and how many mods it carries inside.
-pub fn folder_listing(dir: &Path) -> Vec<String> {
+pub fn folder_listing(platform: &str, dir: &Path) -> Vec<String> {
     let mut names: Vec<PathBuf> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     names.sort();
     names
@@ -53,8 +61,9 @@ pub fn folder_listing(dir: &Path) -> Vec<String> {
         .map(|p| {
             let data = std::fs::read(p).unwrap_or_default();
             let name = p.file_name().unwrap_or_default().to_string_lossy();
-            match mod_id(&data) {
-                Ok(id) => format!("{name}: {} bytes, mod id {id}, {} mods inside", data.len(), nested_jars(&data)),
+            match jar_name(platform, &data) {
+                Ok(id) if platform == "fabric" || platform == "quilt" => format!("{name}: {} bytes, mod id {id}, {} mods inside", data.len(), nested_jars(&data)),
+                Ok(id) => format!("{name}: {} bytes, named {id}", data.len()),
                 Err(e) => format!("{name}: {} bytes, {e}", data.len()),
             }
         })
@@ -105,6 +114,73 @@ pub fn mod_id(jar: &[u8]) -> Result<String> {
     json["id"].as_str().map(String::from).ok_or_else(|| fail!("fabric.mod.json has no id"))
 }
 
+/// The id Quilt Loader lists: quilt.mod.json's quilt_loader.id, or fabric.mod.json's id for a Fabric mod run on Quilt.
+pub fn quilt_id(jar: &[u8]) -> Result<String> {
+    let Ok(data) = jars::read_entry(jar, "quilt.mod.json") else { return mod_id(jar).map_err(|_| fail!("the jar has no quilt.mod.json or fabric.mod.json")) };
+    let json: Value = serde_json::from_slice(&data).map_err(|e| fail!("quilt.mod.json: {e}"))?;
+    json["quilt_loader"]["id"].as_str().map(String::from).ok_or_else(|| fail!("quilt.mod.json has no quilt_loader.id"))
+}
+
+/// The first modId in a mods.toml (NeoForge's neoforge.mods.toml, or Forge's mods.toml).
+pub fn toml_mod_id(text: &str, file: &str) -> Result<String> {
+    let mods = text.find("[[mods]]").ok_or_else(|| fail!("{file} has no [[mods]] table"))?;
+    let re = regex::Regex::new(r#"(?m)^\s*modId\s*=\s*["']([^"']+)["']"#).unwrap();
+    let id = re.captures(&text[mods..]).map(|c| c[1].to_string()).ok_or_else(|| fail!("{file} has no modId"))?;
+    if id.contains("${") {
+        return Err(fail!("{file} still says modId = \"{id}\": the build did not fill in its placeholders"));
+    }
+    Ok(id)
+}
+
+/// The mod id NeoForge or Forge loads. Forge for Minecraft 1.12.2 and older reads mcmod.info instead of mods.toml.
+pub fn fml_mod_id(platform: &str, jar: &[u8]) -> Result<String> {
+    let files: &[&str] = if platform == "neoforge" { &["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] } else { &["META-INF/mods.toml"] };
+    for file in files {
+        if let Ok(data) = jars::read_entry(jar, file) {
+            return toml_mod_id(&String::from_utf8_lossy(&data), file.trim_start_matches("META-INF/"));
+        }
+    }
+    if platform == "forge" {
+        if let Ok(data) = jars::read_entry(jar, "mcmod.info") {
+            let json: Value = serde_json::from_slice(&data).map_err(|e| fail!("mcmod.info: {e}"))?;
+            let list = json.as_array().or_else(|| json["modList"].as_array());
+            return list
+                .and_then(|l| l.first())
+                .and_then(|m| m["modid"].as_str())
+                .map(String::from)
+                .ok_or_else(|| fail!("mcmod.info has no modid"));
+        }
+    }
+    Err(fail!("the jar has no {}", if platform == "neoforge" { "neoforge.mods.toml or mods.toml" } else { "mods.toml or mcmod.info" }))
+}
+
+/// The plugin id Velocity prints when it loads the plugin.
+pub fn velocity_id(jar: &[u8]) -> Result<String> {
+    let data = jars::read_entry(jar, "velocity-plugin.json").map_err(|_| fail!("the jar has no velocity-plugin.json"))?;
+    let json: Value = serde_json::from_slice(&data).map_err(|e| fail!("velocity-plugin.json: {e}"))?;
+    json["id"].as_str().map(String::from).ok_or_else(|| fail!("velocity-plugin.json has no id"))
+}
+
+/// The name the server's log uses for the jar under test.
+pub fn jar_name(platform: &str, jar: &[u8]) -> Result<String> {
+    match platform {
+        "paper" | "folia" => plugin_name(jar),
+        "velocity" => velocity_id(jar),
+        "quilt" => quilt_id(jar),
+        "neoforge" | "forge" => fml_mod_id(platform, jar),
+        _ => mod_id(jar),
+    }
+}
+
+/// The command that stops the server: Velocity calls it `end`.
+pub fn stop_command(platform: &str) -> &'static str {
+    if platform == "velocity" {
+        "end"
+    } else {
+        "stop"
+    }
+}
+
 // ----------------------------------------------------------------------------- reading the log
 
 /// The server finished starting: Paper, Fabric and vanilla all print `Done (1.234s)!`.
@@ -112,29 +188,97 @@ pub fn started(line: &str) -> bool {
     regex::Regex::new(r"Done \(\d+[.,]\d+s\)!").unwrap().is_match(line)
 }
 
-/// Did the plugin or mod load? None means yes; otherwise why not.
+/// Lines where a loader says a mod or plugin could not be loaded.
+const LOAD_ERRORS: [&str; 13] = [
+    "Incompatible mods found",
+    "Incompatible mod set",
+    "Mod resolution failed",
+    "Missing or unsupported mandatory dependencies",
+    "ModLoadingException",
+    "Loading errors encountered",
+    "Mod loading has failed",
+    "Mod Loading has failed",
+    "Error during pre-loading phase",
+    "MissingModsException",
+    "LoaderException",
+    "Error occurred while enabling",
+    "Error loading plugin",
+];
+
+/// A log line without colour codes: ANSI escapes and Minecraft's § codes.
+pub fn plain(line: &str) -> String {
+    let ansi = regex::Regex::new(r"\x1b\[[0-9;]*[A-Za-z]|§.").unwrap();
+    ansi.replace_all(line, "").to_string()
+}
+
+/// Did the plugin or mod load? None means yes; otherwise why not. For NeoForge and Forge the log
+/// should include the lines of logs/debug.log that `start` adds.
 pub fn loaded(platform: &str, log: &str, name: &str) -> Option<String> {
+    let log = &plain(log);
     let has_done = log.lines().any(started);
+    let id = regex::escape(name);
+    let first_error = |extra: &dyn Fn(&str) -> bool| log.lines().find(|l| LOAD_ERRORS.iter().any(|e| l.contains(e)) || extra(l));
     let problem = match platform {
-        "paper" => {
+        "paper" | "folia" => {
+            let server = if platform == "paper" { "Paper" } else { "Folia" };
             let enabled = log.contains(&format!("Enabling {name} v"));
             let error = log.lines().find(|l| {
                 l.contains(&format!("Error occurred while enabling {name}"))
-                    || (l.contains("Could not load") && l.contains(".jar"))
+                    || (l.contains("Could not load") && (l.contains(".jar") || l.contains(&format!("'{name} "))))
                     || l.contains(&format!("Ambiguous plugin name `{name}'"))
             });
             match (error, enabled) {
-                (Some(line), _) => Some(format!("Paper reported: {}", tail(line))),
-                (None, false) => Some(format!("Paper never enabled {name}")),
+                (Some(line), _) => Some(format!("{server} reported: {}", tail(line))),
+                (None, false) => Some(format!("{server} never enabled {name}")),
+                _ => None,
+            }
+        }
+        "velocity" => {
+            let loaded = regex::Regex::new(&format!(r"Loaded plugin {id}\b")).unwrap().is_match(log);
+            let error = log.lines().find(|l| {
+                (l.contains("ERROR") || l.contains("Exception")) && (l.contains("plugin") || l.contains("Plugin")) && l.contains(name)
+                    || l.contains("Unable to load plugin")
+                    || l.contains(&format!("Can't create plugin {name}"))
+            });
+            match (error, loaded) {
+                (Some(line), _) => Some(format!("Velocity reported: {}", tail(line))),
+                (None, false) => Some(format!("Velocity did not load the plugin {name}")),
+                _ => None,
+            }
+        }
+        "neoforge" | "forge" => {
+            let loader = if platform == "neoforge" { "NeoForge" } else { "Forge" };
+            let found = [
+                // logs/debug.log of Forge 1.13+ and NeoForge
+                format!(r"with \{{[^}}]*\b{id}\b[^}}]*\}} mods"),
+                // NeoForge's mod list
+                format!(r"(?m)^\s+.+ \({id}\)\s*$"),
+                // Forge 1.12.2 and older
+                format!(r"Attempting connection with missing mods \[[^\]]*\b{id}\b"),
+                format!(r"Enabling mod {id}\b"),
+            ];
+            let listed = found.iter().any(|p| regex::Regex::new(p).unwrap().is_match(log));
+            match (first_error(&|_| false), listed) {
+                (Some(line), _) => {
+                    // The reason is usually on its own line: "Mod x requires y 1 or above".
+                    let requires = regex::Regex::new(r"^(?:- )?Mod \S+ requires ").unwrap();
+                    let reason = log
+                        .lines()
+                        .map(str::trim)
+                        .find(|l| requires.is_match(l))
+                        .or_else(|| log.lines().map(str::trim).find(|l| l.starts_with("Mod ID: '")))
+                        .map(|l| format!(" ({})", l.trim_start_matches("- ").chars().take(200).collect::<String>()))
+                        .unwrap_or_default();
+                    Some(format!("{loader} reported: {}{reason}", tail(line)))
+                }
+                (None, false) => Some(format!("{loader} did not find the mod {name}")),
                 _ => None,
             }
         }
         _ => {
-            let listed = regex::Regex::new(&format!(r"(?m)^\s*(?:\\--|-)\s+{}\s", regex::escape(name))).unwrap().is_match(log);
-            let error = log.lines().find(|l| {
-                l.contains("Incompatible mods found") || l.contains("Incompatible mod set") || l.contains("Mod resolution failed")
-            });
-            match (error, listed) {
+            let loader = if platform == "quilt" { "Quilt Loader" } else { "Fabric Loader" };
+            let listed = regex::Regex::new(&format!(r"(?m)^\s*(?:\\--|-)\s+{id}\s|\|\s*{id}\s*\|")).unwrap().is_match(log);
+            match (first_error(&|_| false), listed) {
                 (Some(line), _) => {
                     // Fabric names what is missing or clashing a few lines further down.
                     let detail = log
@@ -146,9 +290,9 @@ pub fn loaded(platform: &str, log: &str, name: &str) -> Option<String> {
                         .find(|l| l.starts_with("- ") && (l.contains("requires") || l.contains("incompatible") || l.contains("Install") || l.contains("Replace") || l.contains("Remove")))
                         .map(|l| format!(" ({})", l.trim_start_matches("- ").chars().take(200).collect::<String>()))
                         .unwrap_or_default();
-                    Some(format!("Fabric Loader reported: {}{detail}", tail(line)))
+                    Some(format!("{loader} reported: {}{detail}", tail(line)))
                 }
-                (None, false) => Some(format!("Fabric Loader did not list the mod {name}")),
+                (None, false) => Some(format!("{loader} did not list the mod {name}")),
                 _ => None,
             }
         }
@@ -168,12 +312,7 @@ pub fn excerpt(log: &str) -> Vec<String> {
     const KEEP: usize = 30;
     let lines: Vec<&str> = log.lines().collect();
     let first = lines.iter().position(|l| {
-        l.contains("Incompatible mods found")
-            || l.contains("Incompatible mod set")
-            || l.contains("Mod resolution failed")
-            || l.contains("Error occurred while enabling")
-            || (l.contains("Could not load") && l.contains(".jar"))
-            || l.contains("Exception in thread")
+        LOAD_ERRORS.iter().any(|e| l.contains(e)) || (l.contains("Could not load") && l.contains(".jar")) || l.contains("Exception in thread")
     });
     let from = first.unwrap_or(lines.len().saturating_sub(KEEP));
     lines[from..].iter().take(KEEP).map(|l| l.to_string()).collect()
@@ -278,20 +417,33 @@ pub struct Prepared {
     pub extra: Vec<PathBuf>,
 }
 
-/// Fetch the server for one Minecraft version into the cache. Network only; nothing is started.
-fn prepare(target: &Target, run: &SmokeRun, root: &Path) -> Result<(Prepared, bool)> {
+/// Fetch the server for one Minecraft version into the cache and install it where a loader needs that.
+/// Nothing is started yet. `java` runs the NeoForge, Forge and Quilt installers.
+fn prepare(target: &Target, run: &SmokeRun, root: &Path, java: &Path) -> Result<(Prepared, bool)> {
     let dir = root.join(format!("{}-{}", target.id, run.minecraft));
     std::fs::create_dir_all(&dir)?;
+    let mc = run.minecraft.as_str();
     match target.platform.as_str() {
-        "paper" => {
-            let build = get_json(&format!("{PAPER_PROJECT}/versions/{}/builds/latest", run.minecraft))
-                .map_err(|e| fail!("Paper has no build for {}: {e}", run.minecraft))?;
+        "paper" | "folia" => {
+            let (project, file) = if target.platform == "paper" { (PAPER_PROJECT, "paper.jar") } else { (FOLIA_PROJECT, "folia.jar") };
+            let name = if target.platform == "paper" { "Paper" } else { "Folia" };
+            let build = get_json(&format!("{project}/versions/{mc}/builds/latest")).map_err(|e| fail!("{name} has no build for {mc}: {e}"))?;
             let download = &build["downloads"]["server:default"];
-            let url = download["url"].as_str().ok_or_else(|| fail!("Paper's build for {} has no download", run.minecraft))?;
-            let fetched = fetch(url, &dir.join("paper.jar"), download["checksums"]["sha256"].as_str())?;
+            let url = download["url"].as_str().ok_or_else(|| fail!("{name}'s build for {mc} has no download"))?;
+            let fetched = fetch(url, &dir.join(file), download["checksums"]["sha256"].as_str())?;
             // No "--nogui": Paper before 1.16 does not know it and stops with its help text. Without a display
             // the server opens no window anyway.
-            Ok((Prepared { dir, args: vec!["-jar".into(), "paper.jar".into()], drop_in: "plugins", extra: vec![] }, fetched))
+            Ok((Prepared { dir, args: vec!["-jar".into(), file.into()], drop_in: "plugins", extra: vec![] }, fetched))
+        }
+        "velocity" => {
+            // The proxy is the same for every Minecraft version: the newest release of Velocity (not a snapshot).
+            let project = get_json(VELOCITY_PROJECT)?;
+            let version = velocity_pick(&project).ok_or_else(|| fail!("Velocity lists no release"))?;
+            let build = get_json(&format!("{VELOCITY_PROJECT}/versions/{version}/builds/latest"))?;
+            let download = &build["downloads"]["server:default"];
+            let url = download["url"].as_str().ok_or_else(|| fail!("Velocity {version} has no download"))?;
+            let fetched = fetch(url, &dir.join("velocity.jar"), download["checksums"]["sha256"].as_str())?;
+            Ok((Prepared { dir, args: vec!["-jar".into(), "velocity.jar".into()], drop_in: "plugins", extra: vec![] }, fetched))
         }
         "fabric" => {
             let loader = match run.values.get("fabric_loader") {
@@ -305,34 +457,146 @@ fn prepare(target: &Target, run: &SmokeRun, root: &Path) -> Result<(Prepared, bo
                 .and_then(|a| a.iter().find(|i| i["stable"].as_bool() == Some(true)))
                 .and_then(|i| i["version"].as_str())
                 .ok_or_else(|| fail!("Fabric lists no stable installer"))?;
-            let url = format!("{FABRIC_META}/versions/loader/{}/{loader}/{installer}/server/jar", run.minecraft);
+            let url = format!("{FABRIC_META}/versions/loader/{mc}/{loader}/{installer}/server/jar");
             let mut fetched = fetch(&url, &dir.join("fabric-server-launch.jar"), None)?;
             let mut extra = Vec::new();
             if target.fabric_api {
-                let api = run.values.get("fabric_api").filter(|v| !v.is_empty())
-                    .ok_or_else(|| fail!("no Fabric API version is known for {}", run.minecraft))?;
-                let dest = dir.join("fabric-api.jar");
-                fetched |= fetch(&format!("{FABRIC_MAVEN}/fabric-api/{api}/fabric-api-{api}.jar"), &dest, None)?;
-                // Some Fabric API releases on Maven are an empty jar that only names its modules in the
-                // POM (Gradle fetches them, a server does not). Then the modules go in one by one.
-                if nested_jars(&std::fs::read(&dest)?) == 0 {
-                    let pom = request("GET", &format!("{FABRIC_MAVEN}/fabric-api/{api}/fabric-api-{api}.pom"), &[], None, 120)?;
-                    let modules = dir.join("fabric-api-modules");
-                    std::fs::create_dir_all(&modules)?;
-                    for (module, version) in fabric_api_modules(&String::from_utf8_lossy(&pom)) {
-                        let jar = modules.join(format!("{module}-{version}.jar"));
-                        fetched |= fetch(&format!("{FABRIC_MAVEN}/{module}/{version}/{module}-{version}.jar"), &jar, None)?;
-                        extra.push(jar);
-                    }
-                } else {
-                    extra.push(dest);
-                }
+                fetched |= fabric_api(run, &dir, &mut extra)?;
             }
             let args = vec!["-jar".into(), "fabric-server-launch.jar".into(), "nogui".into()];
             Ok((Prepared { dir, args, drop_in: "mods", extra }, fetched))
         }
+        "quilt" => {
+            let loader = match run.values.get("quilt_loader") {
+                Some(v) if !v.is_empty() => v.clone(),
+                _ => crate::platforms::quilt_loader_pick(&get_json(QUILT_LOADERS)?).ok_or_else(|| fail!("Quilt lists no loader"))?,
+            };
+            let installer = get_json(QUILT_INSTALLERS)?
+                .as_array()
+                .and_then(|a| a.first())
+                .and_then(|i| i["version"].as_str())
+                .map(String::from)
+                .ok_or_else(|| fail!("Quilt lists no installer"))?;
+            let url = format!("{QUILT_MAVEN}/quilt-installer/{installer}/quilt-installer-{installer}.jar");
+            let key = format!("{url} {mc} {loader}");
+            let mut fetched = false;
+            if !installed(&dir, &key, "quilt-server-launch.jar") {
+                fetch(&url, &dir.join("quilt-installer.jar"), None)?;
+                let target_dir = dir.to_string_lossy().to_string();
+                let args = ["-jar", "quilt-installer.jar", "install", "server", mc, &loader, "--download-server", &format!("--install-dir={target_dir}")];
+                install(java, &args, &dir, &key, "Quilt")?;
+                fetched = true;
+            }
+            let mut extra = Vec::new();
+            if target.fabric_api {
+                fetched |= fabric_api(run, &dir, &mut extra)?;
+            }
+            let args = vec!["-jar".into(), "quilt-server-launch.jar".into(), "nogui".into()];
+            Ok((Prepared { dir, args, drop_in: "mods", extra }, fetched))
+        }
+        "neoforge" => {
+            let version = run.values.get("neoforge").filter(|v| !v.is_empty()).ok_or_else(|| fail!("no NeoForge version is known for {mc}"))?;
+            let url = format!("{NEOFORGE_MAVEN}/{version}/neoforge-{version}-installer.jar");
+            let args_file = format!("libraries/net/neoforged/neoforge/{version}/unix_args.txt");
+            let mut fetched = false;
+            if !installed(&dir, &url, &args_file) {
+                fetch(&url, &dir.join("installer.jar"), None)?;
+                install(java, &["-jar", "installer.jar", "--installServer"], &dir, &url, "The NeoForge installer")?;
+                fetched = true;
+            }
+            Ok((Prepared { dir, args: vec![format!("@{args_file}"), "nogui".into()], drop_in: "mods", extra: vec![] }, fetched))
+        }
+        "forge" => {
+            let build = run.values.get("forge").filter(|v| !v.is_empty()).ok_or_else(|| fail!("no Forge version is known for {mc}"))?;
+            // Forge for Minecraft 1.9.4 and older repeats the Minecraft version at the end of its own.
+            let (plain, old) = (format!("{mc}-{build}"), format!("{mc}-{build}-{mc}"));
+            let url_for = |full: &str| format!("{FORGE_MAVEN}/{full}/forge-{full}-installer.jar");
+            let mut fetched = false;
+            let full = if installed(&dir, &url_for(&plain), "") {
+                plain
+            } else if installed(&dir, &url_for(&old), "") {
+                old
+            } else {
+                let full = match fetch(&url_for(&plain), &dir.join("installer.jar"), None) {
+                    Ok(_) => plain,
+                    Err(first) => {
+                        fetch(&url_for(&old), &dir.join("installer.jar"), None).map_err(|_| first)?;
+                        old
+                    }
+                };
+                install(java, &["-jar", "installer.jar", "--installServer"], &dir, &url_for(&full), "The Forge installer")?;
+                fetched = true;
+                full
+            };
+            Ok((Prepared { args: forge_launch(&dir, &full)?, dir, drop_in: "mods", extra: vec![] }, fetched))
+        }
         other => Err(fail!("no test server for {other} targets yet")),
     }
+}
+
+/// Velocity's newest release from the PaperMC download API (versions are listed newest first).
+pub fn velocity_pick(project: &Value) -> Option<String> {
+    let groups = project["versions"].as_object()?;
+    let mut all: Vec<&str> = groups.values().filter_map(|v| v.as_array()).flatten().filter_map(|v| v.as_str()).collect();
+    all.retain(|v| !v.to_ascii_uppercase().contains("SNAPSHOT"));
+    all.sort_by(|a, b| versions::cmp(b, a));
+    all.first().map(|v| v.to_string())
+}
+
+/// How to start an installed Forge server: the argument file newer installers write, or else the jar.
+pub fn forge_launch(dir: &Path, full: &str) -> Result<Vec<String>> {
+    let args_file = format!("libraries/net/minecraftforge/forge/{full}/unix_args.txt");
+    if dir.join(&args_file).is_file() {
+        return Ok(vec![format!("@{args_file}"), "nogui".into()]);
+    }
+    let mut jars: Vec<String> = std::fs::read_dir(dir)
+        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect())
+        .unwrap_or_default();
+    jars.retain(|n| n.starts_with(&format!("forge-{full}")) && n.ends_with(".jar") && !n.contains("installer"));
+    jars.sort();
+    let jar = jars.first().ok_or_else(|| fail!("the Forge installer left no server to start for {full}"))?;
+    Ok(vec!["-jar".into(), jar.clone(), "nogui".into()])
+}
+
+/// Was the server in `dir` installed from `key` (and is `needs` there)?
+fn installed(dir: &Path, key: &str, needs: &str) -> bool {
+    std::fs::read_to_string(dir.join("installed.source")).is_ok_and(|k| k == key) && (needs.is_empty() || dir.join(needs).exists())
+}
+
+/// Run a loader's installer in `dir` and remember what was installed.
+fn install(java: &Path, args: &[&str], dir: &Path, key: &str, what: &str) -> Result<()> {
+    let _ = std::fs::remove_file(dir.join("installed.source"));
+    let output = Command::new(java).args(args).current_dir(dir).stdin(Stdio::null()).output().map_err(|e| fail!("could not start {}: {e}", java.display()))?;
+    if !output.status.success() {
+        let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        let lines: Vec<&str> = text.lines().collect();
+        let last = lines[lines.len().saturating_sub(8)..].join(" | ");
+        return Err(fail!("{what} failed ({}): {last}", output.status));
+    }
+    std::fs::write(dir.join("installed.source"), key)?;
+    Ok(())
+}
+
+/// Fabric API for a Fabric or Quilt server, into `extra`.
+fn fabric_api(run: &SmokeRun, dir: &Path, extra: &mut Vec<PathBuf>) -> Result<bool> {
+    let api = run.values.get("fabric_api").filter(|v| !v.is_empty()).ok_or_else(|| fail!("no Fabric API version is known for {}", run.minecraft))?;
+    let dest = dir.join("fabric-api.jar");
+    let mut fetched = fetch(&format!("{FABRIC_MAVEN}/fabric-api/{api}/fabric-api-{api}.jar"), &dest, None)?;
+    // Some Fabric API releases on Maven are an empty jar that only names its modules in the
+    // POM (Gradle fetches them, a server does not). Then the modules go in one by one.
+    if nested_jars(&std::fs::read(&dest)?) == 0 {
+        let pom = request("GET", &format!("{FABRIC_MAVEN}/fabric-api/{api}/fabric-api-{api}.pom"), &[], None, 120)?;
+        let modules = dir.join("fabric-api-modules");
+        std::fs::create_dir_all(&modules)?;
+        for (module, version) in fabric_api_modules(&String::from_utf8_lossy(&pom)) {
+            let jar = modules.join(format!("{module}-{version}.jar"));
+            fetched |= fetch(&format!("{FABRIC_MAVEN}/{module}/{version}/{module}-{version}.jar"), &jar, None)?;
+            extra.push(jar);
+        }
+    } else {
+        extra.push(dest);
+    }
+    Ok(fetched)
 }
 
 // ----------------------------------------------------------------------------- starting it
@@ -422,7 +686,7 @@ pub fn start(
             Ok(line) => {
                 if stop_sent.is_none() && started(&line) {
                     if let Some(input) = stdin.as_mut() {
-                        let _ = input.write_all(b"stop\n");
+                        let _ = input.write_all(format!("{}\n", stop_command(platform)).as_bytes());
                         let _ = input.flush();
                     }
                     stop_sent = Some(Instant::now());
@@ -443,6 +707,18 @@ pub fn start(
     }
     let _ = child.wait();
     let seconds = started_at.elapsed().as_secs_f64().round() as u64;
+    if platform == "neoforge" || platform == "forge" {
+        // Forge names the mods it found only in logs/debug.log.
+        let debug = std::fs::read_to_string(dir.join("logs/debug.log")).unwrap_or_default();
+        let found: Vec<&str> = debug.lines().filter(|l| l.contains("Found valid mod file") || l.contains("Enabling mod ")).collect();
+        if !found.is_empty() {
+            log.push_str("---- from logs/debug.log ----\n");
+            for line in found {
+                log.push_str(line);
+                log.push('\n');
+            }
+        }
+    }
     let mut problem = loaded(platform, &log, name);
     if timed_out {
         problem = Some(match stop_sent {
@@ -451,7 +727,7 @@ pub fn start(
         });
     }
     // Read before cleaning up, which removes the folder.
-    let held = folder_listing(&drop_in);
+    let held = folder_listing(platform, &drop_in);
     clean(dir);
     Ok((problem, seconds, log, held))
 }
@@ -497,10 +773,10 @@ pub fn run(config: &Config, batch: &Batch, results: &[BuildResult], out: &Path, 
                 let began = Instant::now();
                 let attempt = (|| -> Result<()> {
                     let data = std::fs::read(&jar)?;
-                    let name = if target.platform == "paper" { plugin_name(&data)? } else { mod_id(&data)? };
-                    let (prepared, _) = prepare(target, &run, root)?;
-                    outcome.setup_seconds = began.elapsed().as_secs_f64().round() as u64;
+                    let name = jar_name(&target.platform, &data)?;
                     let java = java_program(run.java, &env);
+                    let (prepared, _) = prepare(target, &run, root, &java)?;
+                    outcome.setup_seconds = began.elapsed().as_secs_f64().round() as u64;
                     let (problem, seconds, log, held) = start(&target.platform, &prepared, &jar, &name, &java, smoke, FIRST_PORT + slot as u16)?;
                     // Without JAVA_HOME_<n>_X64 the server runs on whatever java is in PATH, which an old
                     // Minecraft version may refuse, so a failure says which Java was missing.

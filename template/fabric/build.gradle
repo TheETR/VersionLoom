@@ -1,0 +1,27 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.7'
+}
+
+// The Fabric mod for Minecraft 26.1 and newer, which ship unobfuscated, so no mappings are needed.
+// VersionLoom passes these for each Minecraft version; the defaults are for building on your own machine.
+def minecraftVersion = providers.gradleProperty('minecraft_version').orElse('26.1.2').get()
+def loaderVersion = providers.gradleProperty('fabric_loader_version').orElse('0.18.6').get()
+def fabricApiVersion = providers.gradleProperty('fabric_api_version').orElse('0.152.1+26.1.2').get()
+def javaVersion = providers.gradleProperty('java_version').orElse('25').get()
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraftVersion}"
+    implementation "net.fabricmc:fabric-loader:${loaderVersion}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}"
+}
+
+// The jar is made for the Java version this Minecraft version runs on.
+tasks.withType(JavaCompile).configureEach { options.release = javaVersion as int }
+
+processResources {
+    def values = [version: project.version, minecraftVersion: minecraftVersion, javaVersion: javaVersion]
+    inputs.properties values
+    filesMatching('fabric.mod.json') { expand(values) }
+}
+
+tasks.jar { archiveClassifier = 'fabric' }

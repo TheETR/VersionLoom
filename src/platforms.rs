@@ -22,6 +22,14 @@ pub trait Catalog {
     fn forge(&mut self, minecraft: &str) -> Result<Option<String>>;
     fn quilt_game(&mut self, minecraft: &str) -> Result<bool>;
     fn quilt_loader(&mut self) -> Result<String>;
+    /// Does Folia (PaperMC's regionised fork) have a build for this Minecraft version?
+    fn folia_available(&mut self, _minecraft: &str) -> Result<bool> {
+        Ok(false)
+    }
+    /// Newest Yarn mappings build for this Minecraft version (1.21.4+build.8).
+    fn yarn(&mut self, _minecraft: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,11 +75,24 @@ pub fn availability(target: &Target, minecraft: &str, days: Option<i64>, catalog
                 return Ok(later("Paper has no build for it yet"));
             }
         }
+        "folia" => {
+            if !catalog.folia_available(minecraft)? {
+                return Ok(later("Folia has no build for it"));
+            }
+        }
         "fabric" => {
             if !catalog.fabric_game(minecraft)? {
                 return Ok(later("Fabric does not support it yet"));
             }
             values.insert("fabric_loader".into(), catalog.fabric_loader()?);
+            if regex::Regex::new(r"\{\{\s*yarn\s*\}\}").unwrap().is_match(&target.command) {
+                match catalog.yarn(minecraft)? {
+                    Some(y) => {
+                        values.insert("yarn".into(), y);
+                    }
+                    None => return Ok(later("Yarn mappings are not out for it yet")),
+                }
+            }
             if target.fabric_api {
                 match catalog.fabric_api(minecraft)? {
                     Some(api) => {
@@ -245,6 +266,16 @@ pub fn forge_index(promotions: &Value) -> std::collections::BTreeMap<String, Str
 /// Maven metadata lists versions as <version>…</version>.
 pub fn maven_versions(xml: &str) -> Vec<String> {
     xml.split("<version>").skip(1).filter_map(|part| part.split_once("</version>").map(|(v, _)| v.trim().to_string())).collect()
+}
+
+/// Fabric meta lists Yarn builds for a Minecraft version newest first; take the highest build number.
+pub fn yarn_pick(entries: &Value) -> Option<String> {
+    entries
+        .as_array()?
+        .iter()
+        .filter_map(|e| Some((e["build"].as_u64().unwrap_or(0), e["version"].as_str()?.to_string())))
+        .max_by_key(|(b, _)| *b)
+        .map(|(_, v)| v)
 }
 
 /// Quilt Loader: the newest version that is not a beta.

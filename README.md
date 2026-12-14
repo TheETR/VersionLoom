@@ -22,14 +22,14 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Plugins-Paper%20%7C%20Velocity-2E7DDE?style=for-the-badge" alt="Paper and Velocity plugins">
+  <img src="https://img.shields.io/badge/Plugins-Paper%20%7C%20Folia%20%7C%20Velocity-2E7DDE?style=for-the-badge" alt="Paper, Folia and Velocity plugins">
   <img src="https://img.shields.io/badge/Mods-Fabric%20%7C%20Quilt%20%7C%20NeoForge%20%7C%20Forge-DB8A00?style=for-the-badge" alt="Fabric, Quilt, NeoForge and Forge mods">
   <img src="https://img.shields.io/badge/Minecraft-every%20release%20version-62B47A?style=for-the-badge" alt="Every Minecraft release version">
 </p>
 
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a> ·
-  <a href="docs/configuration.md"><b>Documentation</b></a> ·
+  <a href="https://theetr.github.io/VersionLoom/"><b>Documentation</b></a> ·
   <a href="#faq"><b>FAQ</b></a> ·
   <a href="https://github.com/TheETR/VersionLoom/releases"><b>Releases</b></a>
 </p>
@@ -49,44 +49,38 @@ ConfigStackMC v1.1.0, MC 1.20.5–1.20.6 (latest)
 
 ## Highlights
 
-- **Every version, one config file.** Paper, Velocity, Fabric, Quilt, NeoForge and Forge, from the oldest version you support to the newest release.
+- **Every version, one config file.** Paper, Folia, Velocity, Fabric, Quilt, NeoForge and Forge, from the oldest version you support to the newest release.
+- **Set up in one command.** `versionloom init` reads your Gradle or Maven project and writes the config and a workflow whose only job is one `uses:` line.
 - **Cheap to run.** One backfill, then a daily check of a few seconds with no Java and no Gradle. Builds start only when something is missing.
 - **Honest grouping.** Neighbouring versions share a release only when their jars are the same code, and a release never spans a gap.
-- **Tested on a real server.** With [`[smoke]`](docs/server-test.md), each new jar is started on Paper or Fabric before it is released. A jar that does not load is held back.
-- **Out to the stores.** The same jars can go on to [Modrinth, CurseForge and Hangar](docs/uploads.md), each listed for exactly the versions it was built for.
+- **Tested on a real server.** With [`[smoke]`](https://theetr.github.io/VersionLoom/server-test), each new jar is started on a real server of its platform before it is released, Forge back to 1.12.2 included. A jar that does not load is held back.
+- **Out to the stores.** The same jars can go on to [Modrinth, CurseForge and Hangar](https://theetr.github.io/VersionLoom/uploads), each listed for exactly the versions it was built for. `versionloom stores` checks your tokens first.
 - **Safe to repeat.** Every step can run again. A failed job leaves its versions for the next run, and a visible release always has its files.
-- **A single Rust binary.** Runs as a GitHub Action or on your own machine.
+- **A single Rust binary.** Runs as a GitHub Action or on your own machine: Linux, macOS, Windows.
 
 ## Quick start
 
-**1. Describe your project** in `versionloom.toml` at the root of your repository:
+**Starting fresh?** Use [VersionLoom-Template](https://github.com/TheETR/VersionLoom-Template): a Paper plugin and a Fabric mod, already set up.
 
-```toml
-name = "MyPlugin"
+**Have a project?**
 
-[version]
-file = "build.gradle"
-pattern = "version\\s*=\\s*'([^']+)'"
-
-[[target]]
-id = "paper"
-platform = "paper"
-build = "once"
-minimum = "1.16.5"
-jdk = 21
-command = "./gradlew jar"
-artifact = "build/libs/*.jar"
+```sh
+curl -fsSL https://raw.githubusercontent.com/TheETR/VersionLoom/main/install.sh | sh   # or install.ps1 on Windows
+versionloom init
 ```
 
-**2. Add the workflow.** Copy [src/workflow.yml](src/workflow.yml) to `.github/workflows/versionloom.yml`, or let VersionLoom write it:
+`init` writes `versionloom.toml` and `.github/workflows/versionloom.yml`, which comes down to:
 
-```bash
-versionloom workflow --uses TheETR/VersionLoom@main
+```yaml
+jobs:
+  release:
+    uses: TheETR/VersionLoom/.github/workflows/versionloom.yml@v1
+    secrets: inherit
 ```
 
-**3. Run it.** Start the workflow once by hand with **dry_run** on and read the run summary. Then run it for real: that first run builds every version. From then on it runs every day by itself.
+Commit both, allow Actions to write (**Settings → Actions → General → Read and write permissions**), and run the workflow once by hand with **dry_run** on to see what it would release. Then run it for real: the first run builds every version, and from then on it runs every day by itself.
 
-A full Paper and Fabric setup is in [examples/configstackmc](examples/configstackmc/versionloom.toml).
+The [getting started guide](https://theetr.github.io/VersionLoom/getting-started) has the details, and a full Paper and Fabric setup is in [examples/configstackmc](examples/configstackmc/versionloom.toml).
 
 > [!NOTE]
 > VersionLoom is young and built in the open. Its first user is [ConfigStackMC](https://github.com/TheETR/ConfigStackMC), whose Releases page is the best place to see what it produces. Issues and pull requests are welcome.
@@ -114,14 +108,18 @@ The full picture, including how releases are named, grouped and updated, is in [
 
 ## Documentation
 
+The full documentation is at **[theetr.github.io/VersionLoom](https://theetr.github.io/VersionLoom/)**, also readable in [docs/](docs).
+
 | Page | What is in it |
 |:--|:--|
-| [Configuration](docs/configuration.md) | Every key of `versionloom.toml`, the loaders, placeholders and version conditions |
-| [Server test](docs/server-test.md) | Starting each new jar on a real Paper or Fabric server before release |
-| [Uploads](docs/uploads.md) | Sending jars to Modrinth, CurseForge and Hangar |
-| [Compatibility table](docs/compatibility-table.md) | A table of versions and jars in your README, kept up to date |
-| [How it works](docs/how-it-works.md) | Runs, grouping, naming, costs and limitations |
-| [Reference](docs/reference.md) | Action inputs and outputs, and every command of the CLI |
+| [Getting started](https://theetr.github.io/VersionLoom/getting-started) | Installing the CLI, `versionloom init`, the template and the first run |
+| [Configuration](https://theetr.github.io/VersionLoom/configuration) | Every key of `versionloom.toml`, placeholders and version conditions |
+| [Platforms](https://theetr.github.io/VersionLoom/platforms) | What each loader needs and how VersionLoom knows a version is ready for it |
+| [Server test](https://theetr.github.io/VersionLoom/server-test) | Starting each new jar on a real server before release |
+| [Uploads](https://theetr.github.io/VersionLoom/uploads) | Sending jars to Modrinth, CurseForge and Hangar, and their tokens |
+| [Compatibility table](https://theetr.github.io/VersionLoom/compatibility-table) | A table of versions and jars in your README, kept up to date |
+| [How it works](https://theetr.github.io/VersionLoom/how-it-works) | Runs, grouping, naming, costs and limitations |
+| [Reference](https://theetr.github.io/VersionLoom/reference) | The reusable workflow, the action's inputs and every command of the CLI |
 
 ## How it compares
 
@@ -175,7 +173,7 @@ Found a version where a release is wrong? Open an issue with the release name an
 cargo test
 ```
 
-The **Self-test** workflow runs the unit tests, a read-only plan for ConfigStackMC against live data and an end-to-end run with a tiny Paper plugin and Fabric mod ([tests/fixture](tests/fixture)): real builds, a real server for each version, real releases under `selftest-` tags, and their removal at the end. On push in a public repository that last part is a dry run, so watchers get no notifications for test releases. When `Cargo.toml` has a version with no release yet and everything passed, it releases the VersionLoom binaries for Linux, macOS and Windows.
+The **Self-test** workflow runs the unit tests, a read-only plan for ConfigStackMC against live data, real server tests of a tiny Folia, Velocity, Quilt, NeoForge and Forge project ([tests/loaders](tests/loaders)), a build of the [template](template), the reusable workflow as a dry run, and an end-to-end run with a tiny Paper plugin and Fabric mod ([tests/fixture](tests/fixture)): real builds, a real server for each version, real releases under `selftest-` tags, and their removal at the end. On push in a public repository that last part is a dry run, so watchers get no notifications for test releases. When `Cargo.toml` has a version with no release yet and everything passed, it releases the VersionLoom binaries for Linux, macOS and Windows.
 
 ## Acknowledgements
 

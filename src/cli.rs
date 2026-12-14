@@ -23,18 +23,23 @@ const HELP: &str = "VersionLoom by TheETR: one GitHub release per group of Minec
 
 Usage: versionloom <command> [options]
 
-  check      ask Mojang, Paper, Fabric and the repository's releases what is missing; write the plan
+  init       look at this project and write versionloom.toml and the GitHub Actions workflow
+  check      ask Mojang, the loaders and the repository's releases what is missing; write the plan
              (cheap: no Java, no Gradle; this is the whole daily run when nothing is new)
   build      build one batch of the plan (one Actions job)
   publish    create and update releases from the build results
   upload     send new jars on to Modrinth, CurseForge and Hangar ([upload] in versionloom.toml)
   table      update the compatibility table in the README ([table] in versionloom.toml)
   legacy     mark releases made before VersionLoom with \"[Legacy]\" (dry run unless --apply)
+  stores     check the Modrinth, CurseForge and Hangar tokens (reads only, sends nothing)
   modrinth   print what each current release would send to Modrinth
   validate   read versionloom.toml and report problems
-  workflow   write the GitHub Actions workflow that runs all of this
+  workflow   write the full GitHub Actions workflow, every step spelled out (init writes a short one)
+  version    print the version
 
 Options (where they apply):
+  init:     --print (show the files, write nothing)   --force (replace existing files)
+            --uses OWNER/REPO/.github/workflows/versionloom.yml@REF   --full (the long workflow)
   --config FILE          project config (default versionloom.toml)
   --repository OWNER/NAME   default: GITHUB_REPOSITORY
   --plugin-version V     use this instead of reading it from the project
@@ -49,7 +54,10 @@ Options (where they apply):
   table:    --dry-run
   legacy:   --apply   --before DATE
   modrinth: --all
+  stores:   --strict (exit 1 when a store is not ready)
   workflow: --uses OWNER/REPO@REF   --out FILE|-
+
+Documentation: https://theetr.github.io/VersionLoom/
 ";
 
 const TEMPLATE: &str = include_str!("workflow.yml");
@@ -64,7 +72,7 @@ impl Args {
     fn parse(argv: &[String]) -> Result<Args> {
         const VALUE: [&str; 11] =
             ["config", "repository", "plugin-version", "rebuild", "out", "plan", "batch", "batch-id", "results", "before", "uses"];
-        const FLAG: [&str; 7] = ["dry-run", "strict", "apply", "all", "ci", "help", "no-smoke"];
+        const FLAG: [&str; 10] = ["dry-run", "strict", "apply", "all", "ci", "help", "no-smoke", "print", "force", "full"];
         let mut it = argv.iter();
         let command = it.next().cloned().unwrap_or_else(|| "help".into());
         let mut args = Args { command, values: HashMap::new(), flags: BTreeSet::new() };
@@ -714,6 +722,8 @@ pub fn main(argv: Vec<String>) -> i32 {
         "table" => table,
         "validate" => validate,
         "workflow" => workflow,
+        "init" => init,
+        "stores" => stores,
         other => {
             eprintln!("versionloom: unknown command {other}\n\n{HELP}");
             return 2;
@@ -730,4 +740,39 @@ pub fn main(argv: Vec<String>) -> i32 {
             1
         }
     }
+}
+
+// ----------------------------------------------------------------------------- init / stores
+
+/// The major version tag (v1) that the reusable workflow and the action are called with.
+pub fn major_tag() -> String {
+    format!("v{}", VERSION.split('.').next().unwrap_or("0"))
+}
+
+fn init(args: &Args) -> Result<i32> {
+    let default_uses = format!("TheETR/VersionLoom/.github/workflows/versionloom.yml@{}", major_tag());
+    let uses = args.or("uses", &default_uses);
+    let full = args.flag("full").then(|| {
+        let action = uses.split("/.github/").next().unwrap_or("TheETR/VersionLoom").to_string();
+        let at = uses.rsplit_once('@').map(|(_, r)| r.to_string()).unwrap_or_else(major_tag);
+        format!("{action}@{at}")
+    });
+    crate::init::run(Path::new("."), &uses, args.flag("force"), args.flag("print"), full.as_deref())?;
+    Ok(0)
+}
+
+fn stores(args: &Args) -> Result<i32> {
+    let path = PathBuf::from(args.or("config", DEFAULT_FILE));
+    let configured = if path.is_file() { load(&path)?.upload.stores } else { Vec::new() };
+    let mut http = crate::upload::LiveHttp;
+    let checks = crate::stores::run(&configured, &|p| crate::upload::token(p), &mut http)?;
+    if checks.is_empty() {
+        summary("No store to check: there is no [upload] in versionloom.toml and none of MODRINTH_TOKEN, CURSEFORGE_TOKEN or HANGAR_TOKEN is set.");
+        return Ok(if args.flag("strict") { 1 } else { 0 });
+    }
+    summary("### Stores");
+    for c in &checks {
+        summary(&format!("- {} {}: {}", if c.ok { "✓" } else { "✗" }, c.store, c.lines.join("; ")));
+    }
+    Ok(if checks.iter().any(|c| !c.ok) && args.flag("strict") { 1 } else { 0 })
 }

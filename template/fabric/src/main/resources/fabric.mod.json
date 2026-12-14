@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "example",
+  "version": "${version}",
+  "name": "Example",
+  "description": "An example mod, released for every Minecraft version by VersionLoom.",
+  "license": "MIT-0",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.example.mod.ExampleMod"]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-lifecycle-events-v1": "*",
+    "minecraft": "${minecraftVersion}",
+    "java": ">=${javaVersion}"
+  }
+}

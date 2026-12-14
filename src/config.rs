@@ -13,7 +13,7 @@ use toml::{Table, Value};
 use crate::{config_error, versions, Error, Result};
 
 pub const DEFAULT_FILE: &str = "versionloom.toml";
-const PLATFORMS: [&str; 7] = ["paper", "fabric", "quilt", "forge", "neoforge", "velocity", "any"];
+const PLATFORMS: [&str; 8] = ["paper", "folia", "fabric", "quilt", "forge", "neoforge", "velocity", "any"];
 const PATCHES: [&str; 2] = ["fabric.mod.json", "mods.toml"];
 /// Where Forge and NeoForge keep the mod's metadata inside the jar.
 pub const MODS_TOML: [&str; 2] = ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"];
@@ -220,7 +220,7 @@ impl Store {
     pub fn takes(&self, platform: &str) -> bool {
         match self.platform.as_str() {
             "curseforge" => ["fabric", "quilt", "forge", "neoforge", "any"].contains(&platform),
-            "hangar" => ["paper", "velocity", "any"].contains(&platform),
+            "hangar" => ["paper", "folia", "velocity", "any"].contains(&platform),
             _ => true,
         }
     }
@@ -264,7 +264,7 @@ pub struct Smoke {
 }
 
 /// Platforms a test server can be started for.
-pub const SMOKE_PLATFORMS: [&str; 2] = ["paper", "fabric"];
+pub const SMOKE_PLATFORMS: [&str; 7] = ["paper", "folia", "velocity", "fabric", "quilt", "neoforge", "forge"];
 
 impl Smoke {
     pub fn wants(&self, target: &Target) -> bool {
@@ -782,7 +782,7 @@ pub fn parse(data: &Table, root: &Path) -> Result<Config> {
             }
             let platform = &config.target(t).platform;
             if !SMOKE_PLATFORMS.contains(&platform.as_str()) {
-                return Err(config_error!("smoke.targets: no test server for target {t} yet; it works for {} targets", SMOKE_PLATFORMS.join(" and ")));
+                return Err(config_error!("smoke.targets: no test server for target {t}: {platform} targets have none (only {})", SMOKE_PLATFORMS.join(", ")));
             }
         }
     }

@@ -1,0 +1,27 @@
+// Settings shared by every part of the project.
+//
+// java_version is the Java version the Fabric jar is made for; VersionLoom passes the right one for
+// each Minecraft version (8, 16, 17, 21 or 25). JDK 21, or JDK 25 for Java 25 jars, compiles them all
+// through --release. The Paper plugin is always made for Java 8, so one jar runs on every server from
+// 1.13 up.
+def targetJava = (findProperty('java_version') ?: '25') as int
+def compilerJava = targetJava >= 25 ? 25 : 21
+
+subprojects {
+    apply plugin: 'java'
+
+    group = 'com.example'
+    version = rootProject.property('mod_version')
+
+    java {
+        toolchain { languageVersion = JavaLanguageVersion.of(compilerJava) }
+        // The Paper API says it needs Java 21; it is only compiled against, so Java 8 class files are fine.
+        disableAutoTargetJvm()
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = project.name == 'paper' ? 8 : targetJava
+        options.compilerArgs << '-Xlint:-options'
+    }
+}

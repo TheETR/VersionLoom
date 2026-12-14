@@ -1,8 +1,6 @@
 # Configuration
 
-[README](../README.md) · [Configuration](configuration.md) · [Uploads](uploads.md) · [Server test](server-test.md) · [Compatibility table](compatibility-table.md) · [How it works](how-it-works.md) · [Reference](reference.md)
-
-This is ConfigStackMC's config, with every key it uses. Everything under `[release]` is optional and shows the defaults.
+`versionloom init` writes a first `versionloom.toml` for your project. This page shows ConfigStackMC's config, with every key it uses. Everything under `[release]` is optional and shows the defaults.
 
 ```toml
 name = "ConfigStackMC"                     # used in titles and file names
@@ -29,7 +27,7 @@ text = "Before Minecraft 1.20.5 a slot holds at most 64 items."
 
 [[target]]
 id = "paper"
-platform = "paper"                         # paper | velocity | fabric | quilt | neoforge | forge | any
+platform = "paper"                         # paper | folia | velocity | fabric | quilt | neoforge | forge | any
 build = "once"                             # once | per-version
 label = "Paper, Spigot or Purpur server"
 install_to = "plugins/"
@@ -74,20 +72,8 @@ A pull request check can build a few chosen versions without publishing anything
 versions = ["1.14.4", "1.20.5", "26.1"]   # e.g. both sides of every place where your code changes
 ```
 
-`{{...}}` placeholders available in commands and texts: `name`, `version`, `minecraft`, `java` (what that Minecraft version needs), `jdk`, `target`, `fabric_api`, `fabric_loader`, `quilt_loader`, `neoforge`, `forge`, and any variant value. Release texts also get `span`, `range`, `first`, `last`, `list`, `latest`, `tag` and, for a missing jar, `reason`. An unknown placeholder is an error, so a typo never reaches a release page. Version conditions (`when`) look like `>=1.20.5`, `<26.1`, `==1.21` and can be combined: `>=1.14.4 <26.1`.
+`{{...}}` placeholders available in commands and texts: `name`, `version`, `minecraft`, `java` (what that Minecraft version needs), `jdk`, `target`, `fabric_api`, `fabric_loader`, `yarn`, `quilt_loader`, `neoforge`, `forge`, and any variant value. Release texts also get `span`, `range`, `first`, `last`, `list`, `latest`, `tag` and, for a missing jar, `reason`. An unknown placeholder is an error, so a typo never reaches a release page. Version conditions (`when`) look like `>=1.20.5`, `<26.1`, `==1.21` and can be combined: `>=1.14.4 <26.1`.
 
-## Other loaders
+## Platforms
 
-Each platform finds what a Minecraft version needs in its own catalog and passes it to your build command:
-
-| Platform | Ready for a Minecraft version when | Placeholders |
-|:--|:--|:--|
-| `paper` | Paper has a build for it | |
-| `fabric` | Fabric supports it (and Fabric API is out, with `fabric_api = true`) | `fabric_loader`, `fabric_api` |
-| `quilt` | Quilt supports it (and Fabric API is out, with `fabric_api = true`) | `quilt_loader`, `fabric_api` |
-| `neoforge` | NeoForge has a stable build for it (or a beta, with `neoforge_beta = true`) | `neoforge` |
-| `forge` | Forge has a recommended or latest build for it | `forge` |
-| `velocity` | always; a proxy plugin is usually built `once` | |
-| `any` | always; for anything else your command can build | |
-
-A per-version NeoForge or Forge mod can use `patch = "mods.toml"`: when neighbouring Minecraft versions share one jar, VersionLoom sets the `minecraft` dependency's `versionRange` in `META-INF/neoforge.mods.toml` or `META-INF/mods.toml` to exactly those versions, the same way `fabric.mod.json` is handled for Fabric and Quilt.
+What each platform needs, which placeholders it gets and how it is tested is on [Platforms](platforms).

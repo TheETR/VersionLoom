@@ -1,0 +1,35 @@
+name: Release
+
+# Builds and releases this project for every Minecraft version it supports, with VersionLoom
+# (https://github.com/TheETR/VersionLoom). Once a day it checks what is new; most days nothing is,
+# and the run ends after a few seconds.
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  push:
+    branches: [main]
+    paths: ['versionloom.toml', 'gradle.properties', '**/build.gradle', '**/build.gradle.kts', 'pom.xml']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, but change no release (the summary lists what would change)'
+        type: boolean
+        default: false
+      rebuild:
+        description: 'Build releases again: Minecraft versions, comma-separated, or "all"'
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: versionloom
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # The template repository itself releases nothing; a repository made from it does.
+    if: github.repository != 'TheETR/VersionLoom-Template'
+    uses: TheETR/VersionLoom/.github/workflows/versionloom.yml@v1
+    secrets: inherit

@@ -1,0 +1,21 @@
+// One plugin jar for Paper, Spigot, Purpur and Folia servers from Minecraft 1.13 up. It is compiled
+// against a newer API but only calls methods that exist since 1.13.
+dependencies {
+    compileOnly 'io.papermc.paper:paper-api:1.20.6-R0.1-SNAPSHOT'
+}
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        // The 1.20.6 API refers to an Adventure snapshot that is no longer published.
+        if (details.requested.group == 'net.kyori' && details.requested.version == '4.17.0-SNAPSHOT') {
+            details.useVersion '4.17.0'
+        }
+    }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('plugin.yml') { expand(version: project.version) }
+}
+
+tasks.jar { archiveClassifier = 'paper' }

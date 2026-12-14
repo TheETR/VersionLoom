@@ -1,3 +1,10 @@
+  # GitHub answers releases/latest from a cache that can lag a few seconds behind a change.
+  local latest try
+  for try in 1 2 3 4 5 6; do
+    latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2>/dev/null) || latest=none
+    [ "$latest" = "$latest_tag" ] && break
+    sleep 5
+  done
 #!/usr/bin/env bash
 # VersionLoom by TheETR (https://github.com/TheETR/VersionLoom). MIT License, see LICENSE.
 # Checks what the self-test published, or removes every "selftest-" release and tag again.
@@ -57,8 +64,13 @@ verify() {
     echo "OK $tag: \"$(jq -r .name <<<"$release")\" with $(jq -r 'join(", ")' <<<"$files")"
   done
 
-  local latest
-  latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2>/dev/null) || latest=none
+  # GitHub answers releases/latest from a cache that can lag a few seconds behind a change.
+  local latest try
+  for try in 1 2 3 4 5 6; do
+    latest=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2>/dev/null) || latest=none
+    [ "$latest" = "$latest_tag" ] && break
+    sleep 5
+  done
   [ "$latest" = "$latest_tag" ] || problems+=("Latest is $latest, not $latest_tag")
   rm -rf "$work"
 

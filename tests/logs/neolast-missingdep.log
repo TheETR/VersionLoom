@@ -1,0 +1,81 @@
+2026-12-14T08:05:35.404667901Z main WARN Advanced terminal features are not available in this environment
+[08:05:35] [main/INFO] [ne.ne.fm.st.Entrypoint/]: JVM Uptime at startup: 106ms
+[08:05:35] [main/INFO] [ne.ne.fm.lo.FMLLoader/]: Starting FancyModLoader version 12.0.17 (DEDICATED_SERVER in PROD)
+[08:05:35] [main/INFO] [ne.ne.fm.lo.FMLLoader/]: Game directory: /home/runner/work/project/s/neolast
+[08:05:35] [main/INFO] [ne.ne.fm.lo.EarlyServiceDiscovery/]: Found 2 early service jars (out of 67) in 27ms
+[08:05:35] [main/INFO] [ne.ne.fm.lo.FMLLoader/]: Loading FML Early Services:
+[08:05:35] [main/INFO] [ne.ne.fm.lo.FMLLoader/]:  - libraries/net/neoforged/fancymodloader/loader/12.0.17/loader-12.0.17.jar
+[08:05:35] [main/INFO] [ne.ne.fm.lo.FMLLoader/]:  - libraries/net/neoforged/fancymodloader/earlydisplay/12.0.17/earlydisplay-12.0.17.jar
+[08:05:35] [main/INFO] [ne.ne.fm.lo.ImmediateWindowHandler/]: Not loading early display in headless mode.
+[08:05:35] [main/INFO] [ne.ne.fm.lo.mo.lo.GameLocator/]: Failed to find common Minecraft classes and resources on the classpath. Assuming we're launching production.
+[08:05:36] [main/INFO] [ne.ne.fm.lo.mo.lo.JarInJarDependencyLocator/]: Found 2 dependencies adding them to mods collection
+[08:05:36] [main/INFO] [ne.ne.fm.lo.mo.ModDiscoverer/]: 
+     Mod List:
+		Name Version (Mod Id)
+
+		Minecraft 26.3 (minecraft)
+		NeoForge 26.3.0.119 (neoforge)
+		VL Fixture 0.1.0 (vlfixture)
+[08:05:36] [main/ERROR] [ne.ne.fm.lo.ModSorter/LOADING]: Missing or unsupported mandatory dependencies:
+	Mod ID: 'nonexistentmod', Requested by: 'vlfixture', Expected range: '[1,)', Actual version: '[MISSING]'
+[08:05:36] [main/ERROR] [ne.ne.fm.lo.FMLLoader/]: Mod vlfixture requires nonexistentmod 1 or above
+Currently, nonexistentmod is not installed
+
+[08:05:36] [main/INFO] [ne.ne.fm.lo.FMLLoader/]: Closing FML Loader e98770d
+[08:05:36] [main/ERROR] [ne.ne.fm.lo.mo.BackgroundScanHandler/SCAN]: An error occurred scanning file jar(~libraries/net/neoforged/minecraft-server-patched/26.3.0.119/minecraft-server-patched-26.3.0.119.jar)
+java.util.concurrent.CancellationException: null
+	at java.base/java.util.concurrent.CompletableFuture.cancel(CompletableFuture.java:2552) [?:?] {}
+	at net.neoforged.fml.loading.moddiscovery.ModFile.close(ModFile.java:246) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.loading.FMLLoader.close(FMLLoader.java:240) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.loading.FMLLoader.create(FMLLoader.java:422) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.startup.Entrypoint.startup(Entrypoint.java:65) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.startup.Server.main(Server.java:17) [loader-12.0.17.jar:12.0] {}
+[08:05:36] [main/ERROR] [ne.ne.fm.lo.mo.BackgroundScanHandler/SCAN]: An error occurred scanning file jar(~libraries/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-universal.jar)
+java.util.concurrent.CancellationException: null
+	at java.base/java.util.concurrent.CompletableFuture.cancel(CompletableFuture.java:2552) [?:?] {}
+	at net.neoforged.fml.loading.moddiscovery.ModFile.close(ModFile.java:246) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.loading.FMLLoader.close(FMLLoader.java:240) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.loading.FMLLoader.create(FMLLoader.java:422) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.startup.Entrypoint.startup(Entrypoint.java:65) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.startup.Server.main(Server.java:17) [loader-12.0.17.jar:12.0] {}
+[08:05:36] [main/ERROR] [ne.ne.fm.lo.mo.BackgroundScanHandler/SCAN]: An error occurred scanning file jar(~libraries/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-universal.jar) > jar(~libraries/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-universal.jar > net.neoforged.neoforge-coremods-26.3.0.119.jar)
+java.util.concurrent.CancellationException: null
+	at java.base/java.util.concurrent.CompletableFuture.cancel(CompletableFuture.java:2552) [?:?] {}
+	at net.neoforged.fml.loading.moddiscovery.ModFile.close(ModFile.java:246) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.loading.FMLLoader.close(FMLLoader.java:243) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.loading.FMLLoader.create(FMLLoader.java:422) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.startup.Entrypoint.startup(Entrypoint.java:65) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.startup.Server.main(Server.java:17) [loader-12.0.17.jar:12.0] {}
+[08:05:36] [main/ERROR] [ne.ne.fm.lo.mo.BackgroundScanHandler/SCAN]: An error occurred scanning file jar(~libraries/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-universal.jar) > jar(~libraries/net/neoforged/neoforge/26.3.0.119/neoforge-26.3.0.119-universal.jar > mixinextras-neoforge-0.5.5.jar)
+java.util.concurrent.CancellationException: null
+	at java.base/java.util.concurrent.CompletableFuture.cancel(CompletableFuture.java:2552) [?:?] {}
+	at net.neoforged.fml.loading.moddiscovery.ModFile.close(ModFile.java:246) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.loading.FMLLoader.close(FMLLoader.java:246) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.loading.FMLLoader.create(FMLLoader.java:422) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.startup.Entrypoint.startup(Entrypoint.java:65) [loader-12.0.17.jar:12.0] {}
+	at net.neoforged.fml.startup.Server.main(Server.java:17) [loader-12.0.17.jar:12.0] {}
+[08:05:36] [main/INFO] [ne.ne.fm.ModLoader/]: Clearing ModLoader
+[08:05:36] [main/ERROR] [ne.ne.fm.st.Entrypoint/]: Failed to start FML: net.neoforged.fml.ModLoadingException: Loading errors encountered:
+	- Mod vlfixture requires nonexistentmod 1 or above
+	  Currently, nonexistentmod is not installed
+	  
+
+	at net.neoforged.fml.loading.FMLLoader.create(FMLLoader.java:363)
+	at net.neoforged.fml.startup.Entrypoint.startup(Entrypoint.java:65)
+	at net.neoforged.fml.startup.Server.main(Server.java:17)
+
+net.neoforged.fml.startup.FatalStartupException: Failed to start FML: net.neoforged.fml.ModLoadingException: Loading errors encountered:
+	- Mod vlfixture requires nonexistentmod 1 or above
+	  Currently, nonexistentmod is not installed
+	  
+
+	at net.neoforged.fml.startup.Entrypoint.startup(Entrypoint.java:71)
+	at net.neoforged.fml.startup.Server.main(Server.java:17)
+Caused by: net.neoforged.fml.ModLoadingException: Loading errors encountered:
+	- Mod vlfixture requires nonexistentmod 1 or above
+	  Currently, nonexistentmod is not installed
+	  
+
+	at net.neoforged.fml.loading.FMLLoader.create(FMLLoader.java:363)
+	at net.neoforged.fml.startup.Entrypoint.startup(Entrypoint.java:65)
+	... 1 more
