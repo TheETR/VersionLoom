@@ -17,7 +17,7 @@ eula = true                                # accepts the Minecraft EULA (https:/
 
 - **Only what is new.** Each build job starts one server per Minecraft version it just built a jar for. A Paper plugin built once is started on every Minecraft version it is new for. On a normal day nothing is new, so nothing starts.
 - **What counts as loaded:** Paper printed `Enabling <your plugin>`, or Fabric Loader listed your mod id, the server printed `Done`, and nothing reported an error while loading it. Then VersionLoom sends `stop`.
-- **A quick, quiet server:** a flat world without structures or mobs, offline mode, a small view distance. Fabric targets with `fabric_api = true` get the Fabric API they were built against.
+- **A quick, quiet server:** a flat world without structures or mobs, offline mode, a small view distance. Fabric targets with `fabric_api = true` get the Fabric API they were built against (for older Fabric API releases, whose Maven jar only lists its modules, each module is put in the mods folder).
 - **Each server runs on the Java its Minecraft version asks for.** The workflow installs those Java versions in the build job.
 - **Downloads are cached.** Paper, the Fabric server launcher and the Minecraft server they download are kept in the Actions cache, so running the same job again starts at once.
 - **When a test fails,** that version's release waits, as if its build had failed, and the job summary shows the reason. The job log shows the part of the server log around the problem, and the whole log is in the build job's artifact under `server-tests/`. With `block = false` the result is only reported.

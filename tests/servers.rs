@@ -253,7 +253,7 @@ exit 4
 fn a_server_is_started_checked_and_stopped() {
     let dir = workdir("ok");
     let java = stand_in(&dir.join("bin"), PAPER_LIKE);
-    let (problem, seconds, log) = smoke::start("paper", &prepared(&dir), &dir.join("plugin.jar"), "Fixture", &java, &quick(), 30065).unwrap();
+    let (problem, seconds, log, _) = smoke::start("paper", &prepared(&dir), &dir.join("plugin.jar"), "Fixture", &java, &quick(), 30065).unwrap();
     assert_eq!(problem, None, "{log}");
     assert!(log.contains("got stop"), "{log}");
     assert!(seconds < 10);
@@ -265,8 +265,11 @@ fn a_server_is_started_checked_and_stopped() {
 fn a_plugin_that_does_not_load_fails() {
     let dir = workdir("missing");
     let java = stand_in(&dir.join("bin"), PAPER_LIKE);
-    let (problem, _, _) = smoke::start("paper", &prepared(&dir), &dir.join("plugin.jar"), "Other", &java, &quick(), 30065).unwrap();
+    let (problem, _, _, held) = smoke::start("paper", &prepared(&dir), &dir.join("plugin.jar"), "Other", &java, &quick(), 30065).unwrap();
     assert_eq!(problem.unwrap(), "Paper never enabled Other");
+    // What the plugins folder held is read before the test folder is cleaned up.
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(held[0].starts_with("plugin.jar: "), "{held:?}");
 }
 
 #[test]
@@ -276,7 +279,7 @@ fn a_server_that_hangs_is_stopped_at_the_timeout() {
     let mut smoke = quick();
     smoke.timeout = 1;
     let began = std::time::Instant::now();
-    let (problem, _, _) = smoke::start("paper", &prepared(&dir), &dir.join("plugin.jar"), "Fixture", &java, &smoke, 30065).unwrap();
+    let (problem, _, _, _) = smoke::start("paper", &prepared(&dir), &dir.join("plugin.jar"), "Fixture", &java, &smoke, 30065).unwrap();
     assert_eq!(problem.unwrap(), "the server did not finish starting within 1 s");
     assert!(began.elapsed().as_secs() < 20);
 }
@@ -285,7 +288,49 @@ fn a_server_that_hangs_is_stopped_at_the_timeout() {
 fn a_server_that_crashes_fails() {
     let dir = workdir("crash");
     let java = stand_in(&dir.join("bin"), "echo '[INFO]: [Fixture] Enabling Fixture v1.0'\necho 'Exception in thread main' >&2\nexit 1\n");
-    let (problem, _, log) = smoke::start("paper", &prepared(&dir), &dir.join("plugin.jar"), "Fixture", &java, &quick(), 30065).unwrap();
+    let (problem, _, log, _) = smoke::start("paper", &prepared(&dir), &dir.join("plugin.jar"), "Fixture", &java, &quick(), 30065).unwrap();
     assert_eq!(problem.unwrap(), "the server stopped before it finished starting");
     assert!(log.contains("Exception in thread main"));
+}
+
+#[test]
+fn fabric_api_modules_come_from_the_pom() {
+    let pom = r#"<project>
+  <dependencies>
+    <dependency>
+      <groupId>net.fabricmc.fabric-api</groupId>
+      <artifactId>fabric-lifecycle-events-v1</artifactId>
+      <version>2.0.11+54e4b2a160</version>
+      <scope>compile</scope>
+    </dependency>
+    <dependency>
+      <groupId>net.fabricmc.fabric-api</groupId>
+      <artifactId>fabric-api-base</artifactId>
+      <version>0.4.9+e62f51a360</version>
+    </dependency>
+    <dependency>
+      <groupId>net.fabricmc</groupId>
+      <artifactId>fabric-loader</artifactId>
+      <version>0.14.8</version>
+    </dependency>
+    <dependency>
+      <groupId>net.fabricmc.fabric-api</groupId>
+      <artifactId>fabric-gametest-api-v1</artifactId>
+      <version>1.0.0</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>net.fabricmc.fabric-api</groupId>
+      <artifactId>../evil</artifactId>
+      <version>1</version>
+    </dependency>
+  </dependencies>
+</project>"#;
+    assert_eq!(
+        smoke::fabric_api_modules(pom),
+        vec![
+            ("fabric-lifecycle-events-v1".to_string(), "2.0.11+54e4b2a160".to_string()),
+            ("fabric-api-base".to_string(), "0.4.9+e62f51a360".to_string()),
+        ]
+    );
 }

@@ -21,7 +21,7 @@ use crate::{fail, jars, versions, Result};
 
 const PAPER_PROJECT: &str = "https://fill.papermc.io/v3/projects/paper";
 const FABRIC_META: &str = "https://meta.fabricmc.net/v2";
-const FABRIC_MAVEN: &str = "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api";
+const FABRIC_MAVEN: &str = "https://maven.fabricmc.net/net/fabricmc/fabric-api";
 /// Ports for the test servers; server n of a job listens on FIRST_PORT + n.
 const FIRST_PORT: u16 = 30065;
 
@@ -41,6 +41,53 @@ pub struct Outcome {
 }
 
 // ----------------------------------------------------------------------------- reading the jar
+
+/// What was in the plugins or mods folder, for the job log of a failed test: each jar's size and, for a
+/// Fabric mod, its id and how many mods it carries inside.
+pub fn folder_listing(dir: &Path) -> Vec<String> {
+    let mut names: Vec<PathBuf> = std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    names.sort();
+    names
+        .iter()
+        .filter(|p| p.is_file())
+        .map(|p| {
+            let data = std::fs::read(p).unwrap_or_default();
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
+            match mod_id(&data) {
+                Ok(id) => format!("{name}: {} bytes, mod id {id}, {} mods inside", data.len(), nested_jars(&data)),
+                Err(e) => format!("{name}: {} bytes, {e}", data.len()),
+            }
+        })
+        .collect()
+}
+
+/// How many jars a jar carries inside (Fabric's META-INF/jars).
+fn nested_jars(data: &[u8]) -> usize {
+    zip::ZipArchive::new(std::io::Cursor::new(data))
+        .map(|z| z.file_names().filter(|n| n.starts_with("META-INF/jars/") && n.ends_with(".jar")).count())
+        .unwrap_or(0)
+}
+
+/// The Fabric API modules a fabric-api POM depends on, as (artifact, version), test-only ones left out.
+pub fn fabric_api_modules(pom: &str) -> Vec<(String, String)> {
+    let block = regex::Regex::new(r"(?s)<dependency>(.*?)</dependency>").unwrap();
+    let field = |text: &str, name: &str| {
+        regex::Regex::new(&format!(r"<{name}>\s*([^<\s]+)\s*</{name}>")).unwrap().captures(text).map(|c| c[1].to_string())
+    };
+    let safe = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c));
+    block
+        .captures_iter(pom)
+        .filter_map(|c| {
+            let text = &c[1];
+            let scope = field(text, "scope").unwrap_or_default();
+            if field(text, "groupId").as_deref() != Some("net.fabricmc.fabric-api") || scope == "test" || scope == "provided" {
+                return None;
+            }
+            let (module, version) = (field(text, "artifactId")?, field(text, "version")?);
+            (safe(&module) && safe(&version)).then_some((module, version))
+        })
+        .collect()
+}
 
 /// The plugin name Paper prints when it enables the plugin.
 pub fn plugin_name(jar: &[u8]) -> Result<String> {
@@ -242,7 +289,9 @@ fn prepare(target: &Target, run: &SmokeRun, root: &Path) -> Result<(Prepared, bo
             let download = &build["downloads"]["server:default"];
             let url = download["url"].as_str().ok_or_else(|| fail!("Paper's build for {} has no download", run.minecraft))?;
             let fetched = fetch(url, &dir.join("paper.jar"), download["checksums"]["sha256"].as_str())?;
-            Ok((Prepared { dir, args: vec!["-jar".into(), "paper.jar".into(), "--nogui".into()], drop_in: "plugins", extra: vec![] }, fetched))
+            // No "--nogui": Paper before 1.16 does not know it and stops with its help text. Without a display
+            // the server opens no window anyway.
+            Ok((Prepared { dir, args: vec!["-jar".into(), "paper.jar".into()], drop_in: "plugins", extra: vec![] }, fetched))
         }
         "fabric" => {
             let loader = match run.values.get("fabric_loader") {
@@ -263,8 +312,21 @@ fn prepare(target: &Target, run: &SmokeRun, root: &Path) -> Result<(Prepared, bo
                 let api = run.values.get("fabric_api").filter(|v| !v.is_empty())
                     .ok_or_else(|| fail!("no Fabric API version is known for {}", run.minecraft))?;
                 let dest = dir.join("fabric-api.jar");
-                fetched |= fetch(&format!("{FABRIC_MAVEN}/{api}/fabric-api-{api}.jar"), &dest, None)?;
-                extra.push(dest);
+                fetched |= fetch(&format!("{FABRIC_MAVEN}/fabric-api/{api}/fabric-api-{api}.jar"), &dest, None)?;
+                // Some Fabric API releases on Maven are an empty jar that only names its modules in the
+                // POM (Gradle fetches them, a server does not). Then the modules go in one by one.
+                if nested_jars(&std::fs::read(&dest)?) == 0 {
+                    let pom = request("GET", &format!("{FABRIC_MAVEN}/fabric-api/{api}/fabric-api-{api}.pom"), &[], None, 120)?;
+                    let modules = dir.join("fabric-api-modules");
+                    std::fs::create_dir_all(&modules)?;
+                    for (module, version) in fabric_api_modules(&String::from_utf8_lossy(&pom)) {
+                        let jar = modules.join(format!("{module}-{version}.jar"));
+                        fetched |= fetch(&format!("{FABRIC_MAVEN}/{module}/{version}/{module}-{version}.jar"), &jar, None)?;
+                        extra.push(jar);
+                    }
+                } else {
+                    extra.push(dest);
+                }
             }
             let args = vec!["-jar".into(), "fabric-server-launch.jar".into(), "nogui".into()];
             Ok((Prepared { dir, args, drop_in: "mods", extra }, fetched))
@@ -276,7 +338,7 @@ fn prepare(target: &Target, run: &SmokeRun, root: &Path) -> Result<(Prepared, bo
 // ----------------------------------------------------------------------------- starting it
 
 /// Start the server in `prepared.dir` with `jar`, wait for it to finish starting, stop it, and judge
-/// the log. Returns (problem, seconds, log).
+/// the log. Returns (problem, seconds, log, what the plugins or mods folder held).
 pub fn start(
     platform: &str,
     prepared: &Prepared,
@@ -285,7 +347,7 @@ pub fn start(
     java: &Path,
     smoke: &Smoke,
     port: u16,
-) -> Result<(Option<String>, u64, String)> {
+) -> Result<(Option<String>, u64, String, Vec<String>)> {
     let dir = &prepared.dir;
     clean(dir);
     let drop_in = dir.join(prepared.drop_in);
@@ -307,14 +369,25 @@ pub fn start(
     ];
     args.extend(prepared.args.iter().cloned());
     let started_at = Instant::now();
-    let mut child = Command::new(java)
-        .args(&args)
-        .current_dir(dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| fail!("could not start {}: {e}", java.display()))?;
+    let mut tries = 0;
+    let mut child = loop {
+        let spawned = Command::new(java)
+            .args(&args)
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        match spawned {
+            // "Text file busy": a program written a moment ago can still be open for writing in a process
+            // another thread is starting at the same time. That clears within milliseconds.
+            Err(e) if e.raw_os_error() == Some(26) && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            other => break other.map_err(|e| fail!("could not start {}: {e}", java.display()))?,
+        }
+    };
     let (tx, rx) = mpsc::channel::<String>();
     for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>)]
         .into_iter()
@@ -377,8 +450,10 @@ pub fn start(
             Some(_) => problem.unwrap_or_else(|| "the server did not stop within 60 s of the stop command".into()),
         });
     }
+    // Read before cleaning up, which removes the folder.
+    let held = folder_listing(&drop_in);
     clean(dir);
-    Ok((problem, seconds, log))
+    Ok((problem, seconds, log, held))
 }
 
 // ----------------------------------------------------------------------------- one build job
@@ -426,7 +501,7 @@ pub fn run(config: &Config, batch: &Batch, results: &[BuildResult], out: &Path, 
                     let (prepared, _) = prepare(target, &run, root)?;
                     outcome.setup_seconds = began.elapsed().as_secs_f64().round() as u64;
                     let java = java_program(run.java, &env);
-                    let (problem, seconds, log) = start(&target.platform, &prepared, &jar, &name, &java, smoke, FIRST_PORT + slot as u16)?;
+                    let (problem, seconds, log, held) = start(&target.platform, &prepared, &jar, &name, &java, smoke, FIRST_PORT + slot as u16)?;
                     outcome.run_seconds = seconds;
                     let _ = std::fs::write(logs.join(format!("{}-{}.log", target.id, run.minecraft)), &log);
                     outcome.passed = problem.is_none();
@@ -435,6 +510,10 @@ pub fn run(config: &Config, batch: &Batch, results: &[BuildResult], out: &Path, 
                         let mut text = String::new();
                         if group {
                             text.push_str(&format!("::group::{} {} server log\n", target.id, run.minecraft));
+                        }
+                        text.push_str(&format!("{}/ held:\n", prepared.drop_in));
+                        for line in &held {
+                            text.push_str(&format!("  {line}\n"));
                         }
                         for line in excerpt(&log) {
                             text.push_str(&line);
