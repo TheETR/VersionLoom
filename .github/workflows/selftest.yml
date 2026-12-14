@@ -6,12 +6,18 @@ name: Self-test
 #    a first run there would build, and how long a daily check takes.
 # 3. End to end: a tiny Paper plugin and Fabric mod (tests/fixture) go through the real workflow:
 #    check, build jobs, publish into this repository under "selftest-" tags, a check of the result,
-#    a second check that must find nothing to do, and finally the self-test's releases are removed.
-#    On push this part runs only in a private repository, where releases notify nobody; in a public
-#    one, start it by hand (Actions > Self-test > Run workflow). The weekly run skips it.
+#    a second check that must find nothing to do, and finally the self-test's releases are removed
+#    and the Latest mark goes back to VersionLoom's own newest release. Runs on every push and by
+#    hand; the weekly run skips it. Real releases only where they notify nobody: on push in a private
+#    repository, or by hand. On push in a public repository the builds and server tests run the same,
+#    and publishing is a dry run that must show exactly the expected releases.
+# 4. Release: after a push to the default branch, when the version in Cargo.toml has no release yet
+#    and everything above passed, the Release workflow builds and publishes VersionLoom's binaries.
 
 on:
   push:
+    # Branches only: a pushed tag (v1.2.0) is the Release workflow's.
+    branches: ['**']
     paths:
       - 'src/**'
       - 'Cargo.toml'
@@ -24,6 +30,11 @@ on:
   schedule:
     - cron: '23 5 * * 1'
   workflow_dispatch:
+    inputs:
+      releases:
+        description: 'End to end: publish real selftest- releases (removed again at the end)'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -32,6 +43,10 @@ permissions:
 concurrency:
   group: selftest
   cancel-in-progress: true
+
+env:
+  # Whether the end-to-end part publishes real releases (see above).
+  REAL_RELEASES: ${{ (github.event_name == 'push' && github.event.repository.private) || (github.event_name == 'workflow_dispatch' && inputs.releases) }}
 
 jobs:
   unit:
@@ -89,7 +104,7 @@ jobs:
   e2e-check:
     name: End to end / check
     needs: unit
-    if: github.event_name == 'workflow_dispatch' || github.event.repository.private
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -101,6 +116,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Remove releases left by an earlier self-test
+        if: env.REAL_RELEASES == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: tests/e2e/selftest.sh cleanup
@@ -175,14 +191,23 @@ jobs:
           config: tests/fixture/versionloom.toml
           plan: versionloom-artifacts/versionloom-plan/versionloom-plan.json
           results: versionloom-artifacts
+          dry-run: ${{ env.REAL_RELEASES != 'true' }}
       - name: Every server test passed
         run: |
           jq -s add versionloom-artifacts/versionloom-build-*/server-tests/*.json > server-tests.json
           jq -r '.[] | "\(.target) \(.minecraft) on Java \(.java): \(if .passed then "loaded" else "FAILED: \(.reason)" end), \(.setup_seconds) s download, \(.run_seconds) s server"' server-tests.json | tee -a "$GITHUB_STEP_SUMMARY"
           jq -e 'length == 10 and all(.[]; .passed)' server-tests.json
+      - name: The dry run shows exactly the expected releases
+        if: env.REAL_RELEASES != 'true'
+        run: |
+          "$HOME/.cache/versionloom-bin/versionloom" publish --dry-run --config tests/fixture/versionloom.toml --plan versionloom-artifacts/versionloom-plan/versionloom-plan.json --results versionloom-artifacts > publish.txt
+          cat publish.txt
+          tests/e2e/selftest.sh verify-dry-run publish.txt
       - name: The releases are as expected
+        if: env.REAL_RELEASES == 'true'
         run: tests/e2e/selftest.sh verify
       - name: Uploads and the README table, as dry runs
+        if: env.REAL_RELEASES == 'true'
         run: |
           VL="$HOME/.cache/versionloom-bin/versionloom"
           cat tests/fixture/versionloom.toml tests/fixture/stores.toml > tests/fixture/with-stores.toml
@@ -195,6 +220,7 @@ jobs:
           grep -q '^| 1.21.1 | ✓ | ✓ | \[selftest-v0.1.0-mc1.20.5\]' table.md
           grep -q '^| 1.20.4 | ✓ | ✓ | \[selftest-v0.1.0-mc1.20.4\]' table.md
       - name: The next daily check finds nothing to do
+        if: env.REAL_RELEASES == 'true'
         id: again
         uses: ./
         with:
@@ -202,10 +228,49 @@ jobs:
           config: tests/fixture/versionloom.toml
           plan: plan-again.json
       - name: Fail if it would build again
-        if: steps.again.outputs.has_work != 'false'
+        if: env.REAL_RELEASES == 'true' && steps.again.outputs.has_work != 'false'
         run: |
           echo "::error::The second check still has work: $(cat plan-again.json)"
           exit 1
       - name: Remove the self-test's releases
-        if: always()
+        if: always() && env.REAL_RELEASES == 'true'
         run: tests/e2e/selftest.sh cleanup
+
+  version:
+    name: Release needed?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      new: ${{ steps.v.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "$tag is already released"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$tag has no release yet"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: Release
+    needs: [unit, configstackmc-plan, e2e-publish, version]
+    if: >-
+      always() && github.event_name == 'push'
+      && github.ref_name == github.event.repository.default_branch
+      && needs.version.outputs.new == 'true'
+      && needs.unit.result == 'success'
+      && needs.configstackmc-plan.result == 'success'
+      && needs.e2e-publish.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}

@@ -502,6 +502,15 @@ pub fn run(config: &Config, batch: &Batch, results: &[BuildResult], out: &Path, 
                     outcome.setup_seconds = began.elapsed().as_secs_f64().round() as u64;
                     let java = java_program(run.java, &env);
                     let (problem, seconds, log, held) = start(&target.platform, &prepared, &jar, &name, &java, smoke, FIRST_PORT + slot as u16)?;
+                    // Without JAVA_HOME_<n>_X64 the server runs on whatever java is in PATH, which an old
+                    // Minecraft version may refuse, so a failure says which Java was missing.
+                    let problem = problem.map(|p| {
+                        if java == Path::new("java") {
+                            format!("{p} (Java {} was not found, so the server ran on the java in PATH; set JAVA_HOME_{}_X64)", run.java, run.java)
+                        } else {
+                            p
+                        }
+                    });
                     outcome.run_seconds = seconds;
                     let _ = std::fs::write(logs.join(format!("{}-{}.log", target.id, run.minecraft)), &log);
                     outcome.passed = problem.is_none();

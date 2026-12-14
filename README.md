@@ -175,7 +175,7 @@ Found a version where a release is wrong? Open an issue with the release name an
 cargo test
 ```
 
-The **Self-test** workflow runs the unit tests, a read-only plan for ConfigStackMC against live data and an end-to-end run with a tiny Paper plugin and Fabric mod ([tests/fixture](tests/fixture)): real builds, a real server for each version, real releases under `selftest-` tags, and their removal at the end.
+The **Self-test** workflow runs the unit tests, a read-only plan for ConfigStackMC against live data and an end-to-end run with a tiny Paper plugin and Fabric mod ([tests/fixture](tests/fixture)): real builds, a real server for each version, real releases under `selftest-` tags, and their removal at the end. On push in a public repository that last part is a dry run, so watchers get no notifications for test releases. When `Cargo.toml` has a version with no release yet and everything passed, it releases the VersionLoom binaries for Linux, macOS and Windows.
 
 ## Acknowledgements
 

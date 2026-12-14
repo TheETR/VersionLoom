@@ -3,6 +3,7 @@
 # Checks what the self-test published, or removes every "selftest-" release and tag again.
 #
 #   tests/e2e/selftest.sh verify     the fixture's releases look exactly as expected
+#   tests/e2e/selftest.sh verify-dry-run <file>   the same, in a publish dry run's output
 #   tests/e2e/selftest.sh cleanup    delete the self-test's releases and tags
 #
 # Needs GH_TOKEN and GITHUB_REPOSITORY (both set in Actions), gh, jq and unzip.
@@ -79,10 +80,46 @@ cleanup() {
       gh api -X DELETE "repos/$repo/git/$ref" > /dev/null
       echo "deleted $ref"
     done
+  # The self-test made its own release Latest; give the mark back to VersionLoom's newest release,
+  # because the action downloads its binary from the latest release.
+  local own
+  own=$(gh api "repos/$repo/releases?per_page=100" --jq "[.[] | select((.draft or .prerelease or (.tag_name | startswith(\"$prefix\"))) | not)][0].id // empty")
+  if [ -n "$own" ]; then
+    gh api -X PATCH "repos/$repo/releases/$own" -f make_latest=true --jq '"Latest is " + .tag_name'
+  fi
+}
+
+# The same expectations against a publish dry run's output, for a run that makes no releases.
+verify_dry_run() {
+  local out="${1:?usage: $0 verify-dry-run <publish output>}" problems=() tag span line
+  for tag in "${!expected[@]}"; do
+    span=$(jq -r 'if length == 1 then .[0] else "\(.[0])-\(.[-1])" end' <<<"${expected[$tag]}")
+    line=$(grep -F -- "(\`$tag\`)" "$out" || true)
+    if ! grep -q '^- Create ' <<<"$line"; then
+      problems+=("$tag: not created by the dry run")
+      continue
+    fi
+    local before=${#problems[@]}
+    for jar in "$name-fabric-mc$span.jar" "$name-paper-mc$span.jar"; do
+      grep -qF -- "$jar" <<<"$line" || problems+=("$tag: $jar missing")
+    done
+    [ ${#problems[@]} -eq "$before" ] || continue
+    echo "OK $tag would be created with $(sed 's/.*`): //' <<<"$line")"
+  done
+  local creates
+  creates=$(grep -c '^- Create ' "$out" || true)
+  [ "$creates" = "${#expected[@]}" ] || problems+=("$creates releases would be created, expected ${#expected[@]}")
+  grep -qF -- "Latest mark → \`$latest_tag\`" "$out" || problems+=("Latest would not be $latest_tag")
+  if [ ${#problems[@]} -gt 0 ]; then
+    printf 'PROBLEM %s\n' "${problems[@]}"
+    exit 1
+  fi
+  echo "The dry run would publish exactly the expected releases."
 }
 
 case "${1:-}" in
   verify) verify ;;
+  verify-dry-run) verify_dry_run "${2:-}" ;;
   cleanup) cleanup ;;
-  *) echo "usage: $0 verify|cleanup" >&2; exit 2 ;;
+  *) echo "usage: $0 verify|verify-dry-run <file>|cleanup" >&2; exit 2 ;;
 esac

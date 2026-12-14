@@ -1,12 +1,20 @@
 name: Release
 
-# On a version tag (v1.2.0): builds the VersionLoom binary for Linux, macOS and Windows and attaches
-# them to a GitHub release. The action downloads the matching binary from the latest release when
-# its source is the same as the action's, so projects using VersionLoom need not compile it.
+# Builds the VersionLoom binary for Linux, macOS and Windows and attaches them to a GitHub release:
+# on a version tag (v1.2.0) pushed by hand, or from the Self-test after a push to the default branch
+# when the version in Cargo.toml has no release yet and every test passed. The action downloads the
+# matching binary from the latest release when its source is the same as the action's, so projects
+# using VersionLoom need not compile it.
 
 on:
   push:
     tags: ['v*']
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Tag of the new release, made on this commit when it does not exist yet'
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -72,5 +80,8 @@ jobs:
           echo "${{ needs.source.outputs.hash }}" > versionloom-source.txt
           sha256sum versionloom-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
-      - run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "VersionLoom $GITHUB_REF_NAME" --generate-notes --verify-tag
+      - env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then where=--verify-tag; else where="--target=$GITHUB_SHA"; fi
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "VersionLoom $TAG" --generate-notes "$where"
