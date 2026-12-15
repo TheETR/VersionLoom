@@ -1,7 +1,46 @@
-/* The logo is pixel art: keep its pixels sharp at any size. */
+/* The logo is 16×16 pixel art: draw it at whole multiples of its pixels, and keep them sharp. */
 .VPNavBarTitle .logo,
 .VPHero .image-src {
   image-rendering: pixelated;
+}
+
+:root {
+  --vp-nav-logo-height: 32px;
+}
+
+.VPHero .image-container .image-src {
+  width: 192px;
+  height: 192px;
+}
+
+@media (min-width: 640px) {
+  .VPHero .image-container .image-src {
+    width: 256px;
+    height: 256px;
+  }
+}
+
+@media (min-width: 960px) {
+  .VPHero .image-container .image-src {
+    width: 320px;
+    height: 320px;
+  }
+}
+
+/* A soft glow in the logo's own blue and orange behind it, which also keeps its dark outline
+   visible on the dark theme. */
+:root {
+  --vp-home-hero-image-background-image: linear-gradient(-45deg, #41a6f6 30%, #ef7d57 70%);
+  --vp-home-hero-image-filter: blur(56px);
+}
+
+.dark {
+  --vp-home-hero-image-background-image: linear-gradient(-45deg, #41a6f6 30%, #ffcd75 70%);
+  --vp-home-hero-image-filter: blur(64px);
+}
+
+.dark .VPNavBarTitle .logo {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.55));
 }
 
 :root {
