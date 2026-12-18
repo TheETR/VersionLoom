@@ -6,10 +6,12 @@ export default defineConfig({
   title: 'VersionLoom',
   description: 'One release for every Minecraft version your plugin or mod supports, built, tested and kept up to date by GitHub Actions.',
   base: '/VersionLoom/',
+  sitemap: {hostname: 'https://theetr.github.io/VersionLoom/'},
   lang: 'en-US',
   cleanUrls: true,
   lastUpdated: true,
   head: [
+		['meta', {name: 'google-site-verification', content: 'p9crrSzntZ8kh6JJRaFbUwG4pO6IFkYR9vhtfvVaheM'}],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/VersionLoom/mark.svg' }],
     ['meta', { property: 'og:title', content: 'VersionLoom' }],
     ['meta', { property: 'og:description', content: 'One release for every Minecraft version your plugin or mod supports.' }],
